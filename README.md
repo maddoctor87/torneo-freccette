@@ -1,70 +1,24 @@
-# Getting Started with Create React App
+# Torneo Freccette
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+SPA React (Vite) servita da un backend Express + Socket.IO per tornei e video-signaling. La SPA è montata sotto `/freccette` (root del dominio viene reindirizzata).
 
-## Available Scripts
+## Requisiti
+- Node 18+
+- SQLite (file `.db` creati automaticamente se mancanti)
 
-In the project directory, you can run:
+## Variabili d'ambiente principali
+- `JWT_SECRET` (obbligatorio): chiave per firmare i token JWT.
+- `CORS_ORIGINS` (opzionale): lista di origin consentiti, separati da virgola. Default: `https://mad-dev.ddns.net,http://localhost:5173`.
+- `VITE_API_URL`: URL pubblico dell'API (es. `https://mad-dev.ddns.net/api`).
+- `VITE_SIGNALING_URL`: URL del signaling WebRTC (es. `https://mad-dev.ddns.net:4000`).
+- `SSL_KEY_PATH` / `SSL_CERT_PATH` (signaling): percorsi ai certificati se vuoi HTTPS nativo sul servizio di signaling.
 
-### `npm start`
+## Comandi principali
+- Sviluppo frontend: `npm run dev` (Vite, ricordati di impostare `VITE_API_URL` / `VITE_SIGNALING_URL`).
+- Build SPA: `npm run build` -> output in `dist/` (servito da Express sotto `/freccette`).
+- Avvio backend API: `node server.js`.
+- Avvio signaling server: `node server/video-signaling.js`.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
-
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
-
-### `npm test`
-
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+## Note
+- I file runtime (`*.db`, `data/single-matches`, `dist/`) sono ignorati dal VCS.
+- Per l'accesso protetto, assicurati che client e server usino lo stesso `JWT_SECRET`; il server non parte se manca.

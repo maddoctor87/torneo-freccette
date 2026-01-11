@@ -10,6 +10,12 @@
 
 # production
 /build
+/dist
+/data/single-matches
+*.db
+torneo-freccette.db
+database.db
+users.db
 
 # misc
 .DS_Store
@@ -17,7 +23,34 @@
 .env.development.local
 .env.test.local
 .env.production.local
+/.jwt_secret
+/.pids
 
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# --- security & local-only ---
+.env
+.env.*
+*.pem
+*.key
+data/
+*.sqlite
+*.db
+*.log
+errori/
+.vscode/
+*.code-workspace
+node_modules/
+dist/
+build/
+out/
+.next/
+.vite/
+.parcel-cache/
+.cache/
+coverage/
+
+# backups
+backups/

@@ -1,0 +1,202 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { v4 as uuidv4 } from "uuid";
+
+export default function SingleMatchCreate({ user }) {
+  const navigate = useNavigate();
+  const nickname = user?.nickname || "player1";
+  const [gameType, setGameType] = useState("501");
+  const [bestOf, setBestOf] = useState(3);
+  const [maxPlayers, setMaxPlayers] = useState(2);
+  const [finishRule, setFinishRule] = useState("single-out");
+  const [inRule, setInRule] = useState("any-in");
+  const [startRule, setStartRule] = useState("random");
+  const [title, setTitle] = useState(`Match di ${nickname}`);
+  const [playMode, setPlayMode] = useState("online");
+  const [player1Name, setPlayer1Name] = useState(user?.nickname || "Guest1");
+  const [player2Name, setPlayer2Name] = useState("Guest2");
+  const inRuleTouchedRef = useRef(false);
+
+  useEffect(() => {
+    if (user?.nickname) {
+      setPlayer1Name(user.nickname);
+      setTitle((prev) => prev || `Match di ${user.nickname}`);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (playMode === "local") {
+      setMaxPlayers(2);
+    }
+  }, [playMode]);
+
+  useEffect(() => {
+    if (inRuleTouchedRef.current) return;
+    const nextInRule = Number(gameType) === 301 ? "double-in" : "any-in";
+    setInRule(nextInRule);
+  }, [gameType]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (playMode === "online" && !user?.nickname) {
+      return;
+    }
+    const roomName = uuidv4().slice(0, 8);
+    const isLocal = playMode === "local";
+    const safePlayer1 = (player1Name || nickname || "Guest1").trim();
+    const safePlayer2 = (player2Name || "Guest2").trim();
+    const query = new URLSearchParams({
+      role: "player1",
+      nickname: isLocal ? safePlayer1 : nickname,
+      title,
+      creator: isLocal ? safePlayer1 : nickname,
+      gameType,
+      bestOf: String(bestOf),
+      maxPlayers: String(isLocal ? 2 : maxPlayers),
+      finishRule,
+      inRule,
+      startRule,
+      settingsConfirmed: "true",
+      playMode,
+      player1Name: isLocal ? safePlayer1 : "",
+      player2Name: isLocal ? safePlayer2 : ""
+    }).toString();
+    navigate(`/single-match/${roomName}?${query}`, { replace: true });
+  };
+
+  return (
+    <div className="max-w-xl mx-auto bg-white rounded shadow p-6 mt-8">
+      <h1 className="text-2xl font-bold mb-4">Crea Match Singolo</h1>
+      <form className="space-y-4" onSubmit={handleSubmit}>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Titolo</label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full border rounded px-3 py-2"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Tipo di gioco</label>
+          <select
+            value={gameType}
+            onChange={(e) => setGameType(e.target.value)}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value="501">501</option>
+            <option value="301">301</option>
+            <option value="701">701</option>
+            <option value="801">801</option>
+            <option value="cricket">Cricket</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Al meglio di</label>
+          <select
+            value={bestOf}
+            onChange={(e) => setBestOf(Number(e.target.value))}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value={1}>1</option>
+            <option value={3}>3</option>
+            <option value={5}>5</option>
+            <option value={7}>7</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Numero massimo iscritti</label>
+          <input
+            type="number"
+            min={2}
+            max={8}
+            value={maxPlayers}
+            onChange={(e) => setMaxPlayers(Number(e.target.value))}
+            className="w-full border rounded px-3 py-2"
+            disabled={playMode === "local"}
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Tipo partita</label>
+          <select
+            value={playMode}
+            onChange={(e) => setPlayMode(e.target.value)}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value="online">Online (video)</option>
+            <option value="local">Locale (senza video)</option>
+          </select>
+        </div>
+        {playMode === "local" && (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-sm font-semibold mb-1">Player 1</label>
+              <input
+                type="text"
+                value={player1Name}
+                onChange={(e) => setPlayer1Name(e.target.value)}
+                className="w-full border rounded px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold mb-1">Player 2 (Guest)</label>
+              <input
+                type="text"
+                value={player2Name}
+                onChange={(e) => setPlayer2Name(e.target.value)}
+                className="w-full border rounded px-3 py-2"
+              />
+            </div>
+          </div>
+        )}
+        <div>
+          <label className="block text-sm font-semibold mb-1">Chiusura</label>
+          <select
+            value={finishRule}
+            onChange={(e) => setFinishRule(e.target.value)}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value="single-out">Single Out</option>
+            <option value="double-out">Double Out</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Inizio punteggio</label>
+          <select
+            value={inRule}
+            onChange={(e) => {
+              inRuleTouchedRef.current = true;
+              setInRule(e.target.value);
+            }}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value="any-in">Any In</option>
+            <option value="double-in">Double In</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Chi inizia</label>
+          <select
+            value={startRule}
+            onChange={(e) => setStartRule(e.target.value)}
+            className="w-full border rounded px-3 py-2"
+          >
+            <option value="random">Random</option>
+            <option value="bull-off">Bull-off / Bull-up</option>
+            <option value="high-dart">High Dart</option>
+          </select>
+        </div>
+        <button
+          type="submit"
+          className="bg-green-600 text-white px-4 py-2 rounded shadow"
+          disabled={playMode === "online" && !user?.nickname}
+        >
+          Conferma impostazioni e crea
+        </button>
+        {playMode === "online" && !user?.nickname && (
+          <div className="text-sm text-red-600">Per la modalità online devi essere loggato.</div>
+        )}
+      </form>
+    </div>
+  );
+}

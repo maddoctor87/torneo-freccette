@@ -1,0 +1,627 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { fetchWithAuth } from '../utils/fetchWithAuth';
+
+export default function Profile({ user, setUser }) {
+  const [profile, setProfile] = useState({
+    nickname: user?.nickname || '',
+    email: user?.email || '',
+    profilePhoto: user?.profilePhoto || '',
+    profileBanner: user?.profileBanner || '',
+    layoutStyle: user?.layoutStyle || 'beta00'
+  });
+  const [devices, setDevices] = useState({ audio: [], video: [] });
+  const [devicePrefs, setDevicePrefs] = useState({
+    audioDeviceId: '',
+    audioLabel: '',
+    videoDeviceId: '',
+    videoLabel: '',
+    videoResolution: '',
+    videoFps: '',
+    mutedByDefault: true,
+    videoEnabled: true
+  });
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [avatarList, setAvatarList] = useState([]);
+  const [bannerList, setBannerList] = useState([]);
+  const [rating, setRating] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showBannerPicker, setShowBannerPicker] = useState(false);
+  const [showLayoutPreview, setShowLayoutPreview] = useState(false);
+  const previewRef = useRef(null);
+  const previewStreamRef = useRef(null);
+  const autoInitRef = useRef(false);
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me`);
+        if (res.ok) {
+          const data = await res.json();
+            setProfile({
+              nickname: data.nickname,
+              email: data.email,
+              profilePhoto: data.profilePhoto || '',
+              profileBanner: data.profileBanner || '',
+              layoutStyle: data.layoutStyle || 'beta00'
+            });
+            setRating(data.rating || null);
+            setStats(data.stats || null);
+          }
+        } catch { /* ignore */ }
+      };
+    const loadDevices = async () => {
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        setDevices({
+          audio: list.filter(d => d.kind === 'audioinput'),
+          video: list.filter(d => d.kind === 'videoinput')
+        });
+      } catch { /* ignore */ }
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/devices`);
+        if (res?.ok) {
+          const data = await res.json();
+          if (data) setDevicePrefs({
+            audioDeviceId: data.audioDeviceId || '',
+            audioLabel: data.audioLabel || '',
+            videoDeviceId: data.videoDeviceId || '',
+            videoLabel: data.videoLabel || '',
+            videoResolution: data.videoResolution || '',
+            videoFps: data.videoFps || '',
+            mutedByDefault: data.mutedByDefault ?? true,
+            videoEnabled: data.videoEnabled ?? true
+          });
+        }
+      } catch { /* ignore */ }
+    };
+    const loadAssets = async () => {
+      try {
+        const base = import.meta.env.VITE_API_URL;
+        const [aRes, bRes] = await Promise.all([
+          fetchWithAuth(`${base}/api/assets/avatars`),
+          fetchWithAuth(`${base}/api/assets/banners`)
+        ]);
+        if (aRes?.ok) {
+          const data = await aRes.json();
+          if (Array.isArray(data.files)) setAvatarList(data.files);
+        }
+        if (bRes?.ok) {
+          const data = await bRes.json();
+          if (Array.isArray(data.files)) setBannerList(data.files);
+        }
+      } catch { /* ignore */ }
+    };
+    const loadHistory = async () => {
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/history`);
+        if (res?.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) setHistory(data);
+        }
+      } catch { /* ignore */ }
+    };
+    loadProfile();
+    loadDevices();
+    loadAssets();
+    loadHistory();
+  }, []);
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setError(''); setMessage('');
+    try {
+      const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Errore aggiornamento profilo');
+      }
+      const data = await res.json();
+      setMessage('Profilo aggiornato');
+      if (setUser) setUser(prev => prev ? { ...prev, nickname: data.nickname, profilePhoto: data.profilePhoto, profileBanner: data.profileBanner, layoutStyle: data.layoutStyle || 'beta00' } : prev);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const saveDevices = async (e) => {
+    e.preventDefault();
+    setError(''); setMessage('');
+    try {
+      const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/devices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(devicePrefs)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Errore salvataggio dispositivi');
+      }
+      setMessage('Dispositivi salvati');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  if (!user) return null;
+  const baseUrl = import.meta.env.BASE_URL ? import.meta.env.BASE_URL.replace(/\/$/, '') : '';
+  const avatarOptions = avatarList.length
+    ? avatarList.map(f => f.startsWith('http') ? f : `${baseUrl}${f}`)
+    : [
+      'darts_avatar_1.png','darts_avatar_2.png','darts_avatar_3.png','darts_avatar_4.png',
+      'darts_character_avatar_1.png','darts_character_avatar_2.png','darts_character_avatar_3.png','darts_character_avatar_4.png'
+    ].map(f => `${baseUrl}/images/avatar/${f}`);
+  const bannerOptions = bannerList.length
+    ? bannerList.map(f => f.startsWith('http') ? f : `${baseUrl}${f}`)
+    : [
+      'darts_banner_1.png','darts_banner_2.png','darts_banner_3.png','darts_banner_4.png',
+      'darts_banner_set2_1.png','darts_banner_set2_2.png','darts_banner_set2_3.png','darts_banner_set2_4.png'
+    ].map(f => `${baseUrl}/images/banner/${f}`);
+
+  const requestDevicePermissions = async (silent = false) => {
+    if (!silent) {
+      setError(''); setMessage('');
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      const list = await navigator.mediaDevices.enumerateDevices();
+      setDevices({
+        audio: list.filter(d => d.kind === 'audioinput'),
+        video: list.filter(d => d.kind === 'videoinput')
+      });
+      stream.getTracks().forEach(t => t.stop());
+      if (!silent) setMessage('Dispositivi rilevati.');
+    } catch (err) {
+      if (!silent) setError(`Impossibile accedere ai dispositivi: ${err.message}`);
+    }
+  };
+
+  const startPreview = async (silent = false) => {
+    if (!silent) {
+      setError(''); setMessage('');
+    }
+    try {
+      if (previewStreamRef.current) {
+        previewStreamRef.current.getTracks().forEach(t => t.stop());
+      }
+      const constraints = {
+        video: devicePrefs.videoDeviceId ? { deviceId: devicePrefs.videoDeviceId } : true,
+        audio: false
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      previewStreamRef.current = stream;
+      if (previewRef.current) previewRef.current.srcObject = stream;
+      if (!silent) setMessage('Anteprima avviata.');
+    } catch (err) {
+      if (!silent) setError(`Impossibile avviare anteprima: ${err.message}`);
+    }
+  };
+
+  useEffect(() => () => {
+    if (previewStreamRef.current) {
+      previewStreamRef.current.getTracks().forEach(t => t.stop());
+    }
+  }, []);
+
+  // Avvia automaticamente rilevazione dispositivi e anteprima (chiederà permessi al browser)
+  useEffect(() => {
+    if (autoInitRef.current) return;
+    autoInitRef.current = true;
+    (async () => {
+      await requestDevicePermissions(true);
+      await startPreview(true);
+    })();
+  }, []);
+
+  return (
+    <div className="max-w-5xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">Profilo utente</h1>
+      {error && <div className="mb-3 text-red-600">{error}</div>}
+      {message && <div className="mb-3 text-green-600">{message}</div>}
+      <div className="grid md:grid-cols-2 gap-6">
+        <form onSubmit={saveProfile} className="bg-white rounded shadow p-4 space-y-3">
+          <h2 className="font-semibold text-lg">Dati profilo</h2>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Email</label>
+            <input type="text" value={profile.email} disabled className="w-full border rounded px-3 py-2 bg-gray-100" />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Nickname</label>
+            <input
+              type="text"
+              value={profile.nickname}
+              onChange={e => setProfile(prev => ({ ...prev, nickname: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Foto profilo (URL)</label>
+            <input
+              type="text"
+              value={profile.profilePhoto || ''}
+              onChange={e => setProfile(prev => ({ ...prev, profilePhoto: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+              placeholder="https://..."
+            />
+          </div>
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => setShowAvatarPicker(true)}
+              className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
+            >
+              Scegli da galleria avatar
+            </button>
+            {profile.profilePhoto && (
+              <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />
+            )}
+          </div>
+          {profile.profilePhoto && (
+            <div className="mt-2">
+              <img src={profile.profilePhoto} alt="Preview" className="w-32 h-32 object-cover rounded-full border" />
+            </div>
+          )}
+          <div className="mt-4">
+            <label className="block text-sm font-semibold mb-1">Banner profilo (URL)</label>
+            <input
+              type="text"
+              value={profile.profileBanner || ''}
+              onChange={e => setProfile(prev => ({ ...prev, profileBanner: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+              placeholder="https://..."
+            />
+          </div>
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => setShowBannerPicker(true)}
+              className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
+            >
+              Scegli da galleria banner
+            </button>
+            {profile.profileBanner && (
+              <div className="text-xs text-gray-600 truncate max-w-xs">Selezionato</div>
+            )}
+          </div>
+          {profile.profileBanner && (
+            <div className="mt-2">
+              <img src={profile.profileBanner} alt="Preview banner" className="w-full max-w-md h-24 object-cover rounded border" />
+            </div>
+          )}
+          <div className="mt-4">
+            <label className="block text-sm font-semibold mb-1">Layout scoreboard preferito</label>
+            <select
+              value={profile.layoutStyle}
+              onChange={e => setProfile(prev => ({ ...prev, layoutStyle: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+            >
+              <option value="beta00">LayoutBeta0.0 (classico)</option>
+              <option value="beta01">LayoutBeta0.1 (dart board)</option>
+              <option value="dartscore">Layout Darts-Scoring</option>
+            </select>
+            <button
+              type="button"
+              className="mt-2 text-sm text-blue-600 underline"
+              onClick={() => setShowLayoutPreview(true)}
+            >
+              Mostra anteprima layout
+            </button>
+          </div>
+          <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded">Salva profilo</button>
+        </form>
+
+        <form onSubmit={saveDevices} className="bg-white rounded shadow p-4 space-y-3">
+          <h2 className="font-semibold text-lg">Impostazioni dispositivi</h2>
+          <button
+            type="button"
+            className="text-sm text-blue-600 underline"
+            onClick={requestDevicePermissions}
+          >
+            Rileva dispositivi (richiede permessi)
+          </button>
+          <div className="flex items-center gap-3">
+            <button type="button" className="text-sm text-blue-600 underline" onClick={startPreview}>
+              Mostra anteprima cam
+            </button>
+            <div className="text-xs text-gray-500">(usa il dispositivo selezionato o default)</div>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Microfono</label>
+            <select
+              value={devicePrefs.audioDeviceId}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, audioDeviceId: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+            >
+              <option value="">Default</option>
+              {devices.audio.map(d => (
+                <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Camera</label>
+            <select
+              value={devicePrefs.videoDeviceId}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, videoDeviceId: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+            >
+              <option value="">Default</option>
+              {devices.video.map(d => (
+                <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={!devicePrefs.mutedByDefault}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, mutedByDefault: !e.target.checked }))}
+              id="audioMuted"
+            />
+            <label htmlFor="audioMuted" className="text-sm">Audio attivo di default</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={devicePrefs.videoEnabled}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, videoEnabled: e.target.checked }))}
+              id="videoEnabled"
+            />
+            <label htmlFor="videoEnabled" className="text-sm">Video attivo di default</label>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Risoluzione video preferita</label>
+            <select
+              value={devicePrefs.videoResolution}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, videoResolution: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+            >
+              <option value="">Default</option>
+              <option value="640x480">640x480</option>
+              <option value="1280x720">1280x720</option>
+              <option value="1920x1080">1920x1080</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold mb-1">Frame rate preferito</label>
+            <input
+              type="number"
+              min={1}
+              max={120}
+              value={devicePrefs.videoFps}
+              onChange={e => setDevicePrefs(prev => ({ ...prev, videoFps: e.target.value }))}
+              className="w-full border rounded px-3 py-2"
+              placeholder="Default"
+            />
+          </div>
+          <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded">Salva dispositivi</button>
+          <div className="mt-3">
+            <div className="text-sm font-semibold mb-1">Anteprima video</div>
+            <div className="rounded border bg-black w-full max-w-xs overflow-hidden" style={{ aspectRatio: '4 / 3' }}>
+              <video ref={previewRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black" />
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div className="mt-6 bg-white rounded shadow p-4">
+        <h2 className="font-semibold text-lg mb-3">Rating & Stats</h2>
+        {rating || stats ? (
+          <div className="grid md:grid-cols-3 gap-4 text-sm">
+            <div className="bg-gray-50 rounded border p-3">
+              <div className="text-xs text-gray-500 uppercase mb-1">Rating</div>
+              <div>SR 501: <strong>{rating?.sr501?.toFixed?.(1) ?? rating?.sr501 ?? '1500'}</strong></div>
+              <div>SR 301: <strong>{rating?.sr301?.toFixed?.(1) ?? rating?.sr301 ?? '1500'}</strong></div>
+              <div>Match 501: {rating?.matches501 ?? 0}</div>
+              <div>Match 301: {rating?.matches301 ?? 0}</div>
+              <div>Rank Overall: {rating?.rankOverall ?? 'N/D'}</div>
+            </div>
+            <div className="bg-gray-50 rounded border p-3">
+              <div className="text-xs text-gray-500 uppercase mb-1">Stats</div>
+              <div>AVG: <strong>{stats?.avg ? stats.avg.toFixed(1) : 'N/D'}</strong></div>
+              <div>First 9: <strong>{stats?.first9 ? stats.first9.toFixed(1) : 'N/D'}</strong></div>
+              <div>Match giocati: {stats?.matches ?? 0}</div>
+            </div>
+            <div className="bg-gray-50 rounded border p-3">
+              <div className="text-xs text-gray-500 uppercase mb-1">Avatar & Banner</div>
+              <div className="flex items-center gap-2 mb-2">
+                {profile.profilePhoto && <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />}
+                <div className="text-xs text-gray-600 break-words">Avatar selezionato</div>
+              </div>
+              <div className="text-xs text-gray-600 break-words">Banner: {profile.profileBanner || '—'}</div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-600">Nessun dato rating/stats disponibile.</p>
+        )}
+      </div>
+
+      <div className="mt-6 bg-white rounded shadow p-4">
+        <h2 className="font-semibold text-lg mb-2">Andamento AVG nel tempo</h2>
+        {history.length > 0 ? (
+          <svg viewBox="0 0 100 40" className="w-full h-40">
+            <polyline
+              fill="none"
+              stroke="#10b981"
+              strokeWidth="1.5"
+              points={
+                history
+                  .slice() // non mutare l'originale
+                  .reverse() // most recent first -> invert for plotting left-to-right
+                  .map((h, idx) => {
+                    const x = (idx / Math.max(history.length - 1, 1)) * 100;
+                    const val = typeof h.avg === 'number' ? h.avg : 0;
+                    const clamped = Math.min(Math.max(val, 0), 180); // safeguard
+                    const y = 40 - (clamped / 180) * 35 - 2; // scale into viewbox
+                    return `${x},${y}`;
+                  })
+                  .join(' ')
+              }
+            />
+            {history
+              .slice()
+              .reverse()
+              .map((h, idx) => {
+                const x = (idx / Math.max(history.length - 1, 1)) * 100;
+                const val = typeof h.avg === 'number' ? h.avg : 0;
+                const clamped = Math.min(Math.max(val, 0), 180);
+                const y = 40 - (clamped / 180) * 35 - 2;
+                return <circle key={idx} cx={x} cy={y} r="1.2" fill="#0ea5e9" />;
+              })}
+          </svg>
+        ) : (
+          <p className="text-sm text-gray-600">Ancora nessun match registrato.</p>
+        )}
+        {history.length > 0 && (
+          <div className="mt-3 text-xs text-gray-600 space-y-1 max-h-32 overflow-y-auto">
+            {history.slice(0, 10).map((h, idx) => (
+              <div key={idx} className="flex justify-between border-b last:border-b-0 py-1">
+                <span>{new Date(h.match_date).toLocaleDateString()} ({h.mode || '501'})</span>
+                <span className="font-semibold">{h.avg ? h.avg.toFixed(1) : 'N/D'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showAvatarPicker && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded shadow-lg p-4 max-w-3xl w-full">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-lg">Seleziona avatar</h3>
+              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowAvatarPicker(false)}>Chiudi</button>
+            </div>
+            <div className="grid grid-cols-4 gap-3 max-h-96 overflow-auto">
+              {avatarOptions.map(src => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => { setProfile(prev => ({ ...prev, profilePhoto: src })); setShowAvatarPicker(false); }}
+                  className={`border rounded p-1 bg-white ${profile.profilePhoto === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
+                >
+                  <img src={src} alt="avatar" className="w-full h-20 object-cover rounded" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBannerPicker && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded shadow-lg p-4 max-w-4xl w-full">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-lg">Seleziona banner</h3>
+              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowBannerPicker(false)}>Chiudi</button>
+            </div>
+            <div className="grid grid-cols-3 gap-3 max-h-96 overflow-auto">
+              {bannerOptions.map(src => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => { setProfile(prev => ({ ...prev, profileBanner: src })); setShowBannerPicker(false); }}
+                  className={`border rounded p-1 bg-white ${profile.profileBanner === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
+                >
+                  <img src={src} alt="banner" className="w-full h-24 object-cover rounded" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLayoutPreview && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded shadow-lg p-5 max-w-4xl w-full">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-lg">
+                Anteprima layout: {profile.layoutStyle === 'beta01'
+                  ? 'LayoutBeta0.1 (dart board)'
+                  : profile.layoutStyle === 'dartscore'
+                    ? 'Layout Darts-Scoring'
+                    : 'LayoutBeta0.0 (classico)'}
+              </h3>
+              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowLayoutPreview(false)}>Chiudi</button>
+            </div>
+            {profile.layoutStyle === 'beta01' ? (
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
+                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
+                  <div className="text-4xl font-extrabold text-lime-400">501</div>
+                  <div className="mt-2 text-xs text-gray-300">Turno: 140 | Frecce: 3/3</div>
+                  <div className="mt-2 flex gap-1">
+                    <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
+                    <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
+                    <span className="px-2 py-1 bg-slate-700 rounded">D10</span>
+                  </div>
+                </div>
+                <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
+                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
+                  <div className="text-4xl font-extrabold text-lime-400">501</div>
+                  <div className="mt-2 text-xs text-gray-300">Turno: 85 | Frecce: 2/3</div>
+                  <div className="mt-2 flex gap-1">
+                    <span className="px-2 py-1 bg-slate-700 rounded">T19</span>
+                    <span className="px-2 py-1 bg-slate-700 rounded">T18</span>
+                    <span className="px-2 py-1 bg-slate-700 rounded opacity-50">—</span>
+                  </div>
+                </div>
+              </div>
+            ) : profile.layoutStyle === 'dartscore' ? (
+              <div className="space-y-3">
+                <div className="grid md:grid-cols-[1fr_1.1fr_1fr] gap-3 text-sm">
+                  <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
+                    <div className="text-xs text-gray-400 uppercase mb-1">Player 1</div>
+                    <div className="text-5xl font-extrabold text-amber-400">501</div>
+                    <div className="mt-2 text-xs text-gray-300">Ultimo turno: 140 (60,60,20)</div>
+                  </div>
+                  <div className="rounded-xl bg-black text-white p-4 border-4 border-amber-500 shadow">
+                    <div className="text-center text-sm text-gray-300 mb-2">Inquadratura / Board</div>
+                    <div className="w-full h-32 bg-gradient-to-b from-slate-800 to-slate-950 rounded-lg" />
+                  </div>
+                  <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
+                    <div className="text-xs text-gray-400 uppercase mb-1 text-right">Player 2</div>
+                    <div className="text-5xl font-extrabold text-amber-400 text-right">501</div>
+                    <div className="mt-2 text-xs text-gray-300 text-right">Ultimo turno: 85 (57,28,-)</div>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-gray-200">
+                  Tastiera 1-20 + Miss/S-Bull/Bull sotto al video
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
+                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
+                  <div className="text-5xl font-extrabold text-lime-400">501</div>
+                  <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 140</div>
+                  <div className="mt-2 flex gap-1">
+                    <span className="px-2 py-1 bg-gray-800 rounded">60</span>
+                    <span className="px-2 py-1 bg-gray-800 rounded">60</span>
+                    <span className="px-2 py-1 bg-gray-800 rounded">20</span>
+                  </div>
+                </div>
+                <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
+                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
+                  <div className="text-5xl font-extrabold text-lime-400">501</div>
+                  <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 85</div>
+                  <div className="mt-2 flex gap-1">
+                    <span className="px-2 py-1 bg-gray-800 rounded">57</span>
+                    <span className="px-2 py-1 bg-gray-800 rounded">28</span>
+                    <span className="px-2 py-1 bg-gray-800 rounded opacity-50">—</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
