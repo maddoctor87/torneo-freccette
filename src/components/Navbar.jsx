@@ -50,6 +50,7 @@ function Navbar({ user, onLogout }) {
         <div className="flex items-center space-x-6">
           <Link to="/" className="hover:text-red-500 transition-colors">Home</Link>
           <Link to="/dashboard" className="hover:text-green-400 transition-colors">Dashboard</Link>
+          <Link to="/training" className="hover:text-yellow-400 transition-colors">Allenamenti</Link>
           {user?.role === 'admin' && (
             <Link to="/admin" className="hover:text-red-500 transition-colors">Admin Dashboard</Link>
           )}

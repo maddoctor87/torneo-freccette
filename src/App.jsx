@@ -13,6 +13,8 @@ import VideoRoomCustom from './components/VideoRoomCustom';
 const SingleMatchRoomRouter = lazy(() => import('./components/SingleMatchRoomRouter'));
 const SingleMatchCreate = lazy(() => import('./components/SingleMatchCreate'));
 const Profile = lazy(() => import('./components/Profile'));
+const TrainingSessions = lazy(() => import('./components/TrainingSessions'));
+const TrainingSessionDetail = lazy(() => import('./components/TrainingSessionDetail'));
 import { fetchWithAuth } from './utils/fetchWithAuth';
 import { isTokenValid } from './utils/authToken';
 import io from 'socket.io-client';
@@ -114,6 +116,16 @@ function App() {
             <Route path="/dashboard" element={
               <RequireAuth>
                 <Dashboard user={user} />
+              </RequireAuth>
+            } />
+            <Route path="/training" element={
+              <RequireAuth>
+                <TrainingSessions user={user} />
+              </RequireAuth>
+            } />
+            <Route path="/training/:sessionId" element={
+              <RequireAuth>
+                <TrainingSessionDetail />
               </RequireAuth>
             } />
             <Route path="/admin" element={

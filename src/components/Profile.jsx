@@ -1,7 +1,298 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 
+const toMarkValue = (value) => {
+  if (typeof value === 'number' && value >= 0 && value <= 3) return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'x' || normalized === 'miss') return 0;
+    if (normalized === 's' || normalized === 'single') return 1;
+    if (normalized === 'd' || normalized === 'double') return 2;
+    if (normalized === 't' || normalized === 'triple') return 3;
+  }
+  return null;
+};
+
+const collectMarks = (entry) => {
+  if (Array.isArray(entry)) {
+    return entry.map(toMarkValue).filter(v => v !== null);
+  }
+  if (!entry) return [];
+  if (Array.isArray(entry.marks)) {
+    return entry.marks.map(toMarkValue).filter(v => v !== null);
+  }
+  if (entry.mark !== undefined) {
+    const mark = toMarkValue(entry.mark);
+    return mark === null ? [] : [mark];
+  }
+  if (Array.isArray(entry.values)) {
+    return entry.values.map(toMarkValue).filter(v => v !== null);
+  }
+  return [];
+};
+
+const toNumber = (value) => {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+};
+
+const extractDarts = (entry) => {
+  if (!entry) return 0;
+  if (typeof entry.darts === 'number') return entry.darts;
+  if (typeof entry.dartsUsed === 'number') return entry.dartsUsed;
+  if (typeof entry.count === 'number') return entry.count;
+  if (typeof entry.throws === 'number') return entry.throws;
+  return 0;
+};
+
+const isBullTarget = (entry, sectionId = '') => {
+  const target = entry?.target ?? entry?.targetId ?? entry?.label ?? '';
+  if (typeof target === 'string' && target.toLowerCase().includes('bull')) return true;
+  if (typeof sectionId === 'string' && sectionId.toLowerCase().includes('bull')) return true;
+  return false;
+};
+
+const resolveCheckoutTarget = (entry) => {
+  const target = entry?.target ?? entry?.targetValue ?? entry?.checkoutTarget;
+  if (typeof target === 'number') return target;
+  if (typeof target === 'string') {
+    const num = Number(target);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+};
+
+const isCheckoutEntry = (entry, sectionId = '') => {
+  if (!entry) return false;
+  if (entry.checkout === true) return true;
+  if (typeof entry.success === 'boolean') return true;
+  if (sectionId.toLowerCase().includes('checkout')) return true;
+  return false;
+};
+
+const safeDivide = (num, denom) => (denom ? num / denom : null);
+
+const formatPercent = (value) => (value == null ? 'N/D' : `${(value * 100).toFixed(1)}%`);
+
+const formatDateTime = (value) => (value ? new Date(value).toLocaleString('it-IT') : 'N/D');
+
+const computeTrainingKpis = (sessions) => {
+  const summary = {
+    totalSessions: 0,
+    completedSessions: 0,
+    inProgressSessions: 0,
+    abandonedSessions: 0,
+    totalDarts: 0,
+    totalHits: 0,
+    totalMisses: 0,
+    singles: 0,
+    doubles: 0,
+    triples: 0,
+    bullSingles: 0,
+    bullDoubles: 0,
+    checkoutAttempts: 0,
+    checkoutSuccess: 0,
+    checkout121Attempts: 0,
+    checkout121Success: 0,
+    lastSessionAt: null,
+    routines: []
+  };
+
+  const routineMap = new Map();
+
+  (sessions || []).forEach((session) => {
+    summary.totalSessions += 1;
+    if (session.status === 'completed') summary.completedSessions += 1;
+    else if (session.status === 'abandoned') summary.abandonedSessions += 1;
+    else summary.inProgressSessions += 1;
+
+    const sessionTime = session.updatedAt || session.createdAt;
+    if (sessionTime) {
+      if (!summary.lastSessionAt || new Date(sessionTime) > new Date(summary.lastSessionAt)) {
+        summary.lastSessionAt = sessionTime;
+      }
+    }
+
+    const routineKey = session.routineId || session.routineTitle || 'routine-unknown';
+    if (!routineMap.has(routineKey)) {
+      routineMap.set(routineKey, {
+        id: routineKey,
+        title: session.routineTitle || 'Routine',
+        sessions: 0,
+        completed: 0,
+        inProgress: 0,
+        abandoned: 0,
+        lastAt: null
+      });
+    }
+    const routine = routineMap.get(routineKey);
+    routine.sessions += 1;
+    if (session.status === 'completed') routine.completed += 1;
+    else if (session.status === 'abandoned') routine.abandoned += 1;
+    else routine.inProgress += 1;
+    if (sessionTime && (!routine.lastAt || new Date(sessionTime) > new Date(routine.lastAt))) {
+      routine.lastAt = sessionTime;
+    }
+
+    const sections = session?.data?.sections || [];
+    sections.forEach((section) => {
+      const log = Array.isArray(section?.log) ? section.log : [];
+      if (log.length) {
+        summary.totalDarts += log.length;
+        log.forEach((entry) => {
+          const value = toNumber(entry?.value);
+          const targetLabel = entry?.targetLabel ?? entry?.target ?? '';
+          const isBull = typeof targetLabel === 'string' && targetLabel.toLowerCase().includes('bull');
+          if (value > 0) summary.totalHits += 1;
+          else summary.totalMisses += 1;
+          if (value === 1) summary.singles += 1;
+          if (value === 2) summary.doubles += 1;
+          if (value === 3) summary.triples += 1;
+          if (isBull) {
+            if (value === 1) summary.bullSingles += 1;
+            if (value === 2) summary.bullDoubles += 1;
+          }
+        });
+        return;
+      }
+      const sectionId = section?.id || '';
+      const entries = Array.isArray(section?.entries) ? section.entries : [];
+      entries.forEach((entry) => {
+        const marks = collectMarks(entry);
+        const hasMarks = marks.length > 0;
+        if (hasMarks) {
+          const targetType = typeof entry?.targetType === 'string' ? entry.targetType.toLowerCase() : '';
+          const hasTargetType = targetType === 'single' || targetType === 'double' || targetType === 'triple';
+          const isBinaryMarks = marks.every((mark) => mark === 0 || mark === 1);
+          const useTargetType = hasTargetType && isBinaryMarks;
+          summary.totalDarts += marks.length;
+          marks.forEach((mark) => {
+            if (mark === 0) summary.totalMisses += 1;
+            else summary.totalHits += 1;
+            if (useTargetType) {
+              if (mark === 1) {
+                if (targetType === 'single') summary.singles += 1;
+                if (targetType === 'double') summary.doubles += 1;
+                if (targetType === 'triple') summary.triples += 1;
+                if (isBullTarget(entry, sectionId)) {
+                  if (targetType === 'single') summary.bullSingles += 1;
+                  if (targetType === 'double') summary.bullDoubles += 1;
+                }
+              }
+            } else {
+              if (mark === 1) summary.singles += 1;
+              else if (mark === 2) summary.doubles += 1;
+              else if (mark === 3) summary.triples += 1;
+              if (isBullTarget(entry, sectionId)) {
+                if (mark === 1) summary.bullSingles += 1;
+                if (mark === 2) summary.bullDoubles += 1;
+              }
+            }
+          });
+        } else {
+          const singles = toNumber(entry?.singles);
+          const doubles = toNumber(entry?.doubles);
+          const triples = toNumber(entry?.triples);
+          const misses = toNumber(entry?.misses);
+          const hasCounts = singles || doubles || triples || misses;
+          if (hasCounts) {
+            const hits = singles + doubles + triples;
+            summary.totalHits += hits;
+            summary.totalMisses += misses;
+            summary.totalDarts += hits + misses;
+            summary.singles += singles;
+            summary.doubles += doubles;
+            summary.triples += triples;
+            if (isBullTarget(entry, sectionId)) {
+              summary.bullSingles += singles;
+              summary.bullDoubles += doubles;
+            }
+          } else {
+            const hasHitsValue = entry?.hits !== undefined && entry?.hits !== null && entry?.hits !== '';
+            if (hasHitsValue) {
+              const hits = toNumber(entry?.hits);
+              const dartsPerTarget = toNumber(entry?.dartsPerTarget) || 3;
+              summary.totalHits += hits;
+              summary.totalMisses += Math.max(dartsPerTarget - hits, 0);
+              summary.totalDarts += dartsPerTarget;
+              const targetType = entry?.targetType;
+              if (targetType === 'single') summary.singles += hits;
+              if (targetType === 'double') summary.doubles += hits;
+              if (targetType === 'triple') summary.triples += hits;
+            } else {
+              const hits = toNumber(entry?.hits);
+              const missesFallback = toNumber(entry?.misses);
+              if (hits || missesFallback) {
+                summary.totalHits += hits;
+                summary.totalMisses += missesFallback;
+                summary.totalDarts += hits + missesFallback;
+              } else {
+                const dartsUsed = toNumber(entry?.dartsUsed);
+                if (dartsUsed) {
+                  summary.totalDarts += dartsUsed;
+                  summary.totalHits += 1;
+                  summary.totalMisses += Math.max(dartsUsed - 1, 0);
+                } else {
+                  summary.totalDarts += extractDarts(entry);
+                }
+              }
+            }
+          }
+        }
+
+        if (isCheckoutEntry(entry, sectionId)) {
+          const attemptCount = toNumber(entry?.attempts ?? entry?.attemptCount);
+          const successCount = toNumber(entry?.successCount ?? entry?.successes ?? entry?.successTotal);
+          if (attemptCount || successCount) {
+            const attempts = attemptCount || successCount;
+            summary.checkoutAttempts += attempts;
+            summary.checkoutSuccess += successCount;
+          } else {
+            summary.checkoutAttempts += 1;
+            if (entry?.success === true) summary.checkoutSuccess += 1;
+          }
+          const target = resolveCheckoutTarget(entry);
+          if (target === 121) {
+            if (attemptCount || successCount) {
+              const attempts = attemptCount || successCount;
+              summary.checkout121Attempts += attempts;
+              summary.checkout121Success += successCount;
+            } else {
+              summary.checkout121Attempts += 1;
+              if (entry?.success === true) summary.checkout121Success += 1;
+            }
+          }
+        }
+      });
+    });
+  });
+
+  const completionRate = safeDivide(summary.completedSessions, summary.totalSessions);
+  const hitRate = safeDivide(summary.totalHits, summary.totalDarts);
+  const checkoutRate = safeDivide(summary.checkoutSuccess, summary.checkoutAttempts);
+  const checkout121Rate = safeDivide(summary.checkout121Success, summary.checkout121Attempts);
+  const avgDartsPerSession = safeDivide(summary.totalDarts, summary.totalSessions);
+  const avgHitsPerSession = safeDivide(summary.totalHits, summary.totalSessions);
+
+  const routines = Array.from(routineMap.values()).map((routine) => ({
+    ...routine,
+    completionRate: safeDivide(routine.completed, routine.sessions)
+  }));
+
+  return {
+    ...summary,
+    completionRate,
+    hitRate,
+    checkoutRate,
+    checkout121Rate,
+    avgDartsPerSession,
+    avgHitsPerSession,
+    routines
+  };
+};
+
 export default function Profile({ user, setUser }) {
+  const [activeTab, setActiveTab] = useState('profile');
   const [profile, setProfile] = useState({
     nickname: user?.nickname || '',
     email: user?.email || '',
@@ -30,6 +321,9 @@ export default function Profile({ user, setUser }) {
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showBannerPicker, setShowBannerPicker] = useState(false);
   const [showLayoutPreview, setShowLayoutPreview] = useState(false);
+  const [trainingSessions, setTrainingSessions] = useState([]);
+  const [trainingError, setTrainingError] = useState('');
+  const [trainingLoading, setTrainingLoading] = useState(false);
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
   const autoInitRef = useRef(false);
@@ -108,6 +402,30 @@ export default function Profile({ user, setUser }) {
     loadAssets();
     loadHistory();
   }, []);
+
+  useEffect(() => {
+    const loadTrainingSessions = async () => {
+      setTrainingLoading(true);
+      setTrainingError('');
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/training/sessions`);
+        if (res?.ok) {
+          const data = await res.json();
+          setTrainingSessions(Array.isArray(data) ? data : []);
+        } else {
+          const err = await res?.json?.().catch(() => ({}));
+          setTrainingError(err?.error || 'Errore nel recupero delle sessioni allenamento.');
+        }
+      } catch (err) {
+        setTrainingError(err.message);
+      } finally {
+        setTrainingLoading(false);
+      }
+    };
+    loadTrainingSessions();
+  }, []);
+
+  const trainingKpis = useMemo(() => computeTrainingKpis(trainingSessions), [trainingSessions]);
 
   const saveProfile = async (e) => {
     e.preventDefault();
@@ -222,401 +540,518 @@ export default function Profile({ user, setUser }) {
   return (
     <div className="max-w-5xl mx-auto">
       <h1 className="text-2xl font-bold mb-4">Profilo utente</h1>
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 mb-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab('profile')}
+          className={`px-3 py-2 text-sm rounded-t ${activeTab === 'profile' ? 'bg-white border border-gray-200 border-b-white' : 'bg-gray-100 text-gray-600'}`}
+        >
+          Profilo
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('training')}
+          className={`px-3 py-2 text-sm rounded-t ${activeTab === 'training' ? 'bg-white border border-gray-200 border-b-white' : 'bg-gray-100 text-gray-600'}`}
+        >
+          Allenamenti
+        </button>
+      </div>
       {error && <div className="mb-3 text-red-600">{error}</div>}
       {message && <div className="mb-3 text-green-600">{message}</div>}
-      <div className="grid md:grid-cols-2 gap-6">
-        <form onSubmit={saveProfile} className="bg-white rounded shadow p-4 space-y-3">
-          <h2 className="font-semibold text-lg">Dati profilo</h2>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Email</label>
-            <input type="text" value={profile.email} disabled className="w-full border rounded px-3 py-2 bg-gray-100" />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Nickname</label>
-            <input
-              type="text"
-              value={profile.nickname}
-              onChange={e => setProfile(prev => ({ ...prev, nickname: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Foto profilo (URL)</label>
-            <input
-              type="text"
-              value={profile.profilePhoto || ''}
-              onChange={e => setProfile(prev => ({ ...prev, profilePhoto: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-              placeholder="https://..."
-            />
-          </div>
-          <div className="flex items-center gap-2 mb-3">
-            <button
-              type="button"
-              onClick={() => setShowAvatarPicker(true)}
-              className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
-            >
-              Scegli da galleria avatar
-            </button>
-            {profile.profilePhoto && (
-              <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />
-            )}
-          </div>
-          {profile.profilePhoto && (
-            <div className="mt-2">
-              <img src={profile.profilePhoto} alt="Preview" className="w-32 h-32 object-cover rounded-full border" />
-            </div>
-          )}
-          <div className="mt-4">
-            <label className="block text-sm font-semibold mb-1">Banner profilo (URL)</label>
-            <input
-              type="text"
-              value={profile.profileBanner || ''}
-              onChange={e => setProfile(prev => ({ ...prev, profileBanner: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-              placeholder="https://..."
-            />
-          </div>
-          <div className="flex items-center gap-2 mb-3">
-            <button
-              type="button"
-              onClick={() => setShowBannerPicker(true)}
-              className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
-            >
-              Scegli da galleria banner
-            </button>
-            {profile.profileBanner && (
-              <div className="text-xs text-gray-600 truncate max-w-xs">Selezionato</div>
-            )}
-          </div>
-          {profile.profileBanner && (
-            <div className="mt-2">
-              <img src={profile.profileBanner} alt="Preview banner" className="w-full max-w-md h-24 object-cover rounded border" />
-            </div>
-          )}
-          <div className="mt-4">
-            <label className="block text-sm font-semibold mb-1">Layout scoreboard preferito</label>
-            <select
-              value={profile.layoutStyle}
-              onChange={e => setProfile(prev => ({ ...prev, layoutStyle: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-            >
-              <option value="beta00">LayoutBeta0.0 (classico)</option>
-              <option value="beta01">LayoutBeta0.1 (dart board)</option>
-              <option value="dartscore">Layout Darts-Scoring</option>
-            </select>
-            <button
-              type="button"
-              className="mt-2 text-sm text-blue-600 underline"
-              onClick={() => setShowLayoutPreview(true)}
-            >
-              Mostra anteprima layout
-            </button>
-          </div>
-          <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded">Salva profilo</button>
-        </form>
-
-        <form onSubmit={saveDevices} className="bg-white rounded shadow p-4 space-y-3">
-          <h2 className="font-semibold text-lg">Impostazioni dispositivi</h2>
-          <button
-            type="button"
-            className="text-sm text-blue-600 underline"
-            onClick={requestDevicePermissions}
-          >
-            Rileva dispositivi (richiede permessi)
-          </button>
-          <div className="flex items-center gap-3">
-            <button type="button" className="text-sm text-blue-600 underline" onClick={startPreview}>
-              Mostra anteprima cam
-            </button>
-            <div className="text-xs text-gray-500">(usa il dispositivo selezionato o default)</div>
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Microfono</label>
-            <select
-              value={devicePrefs.audioDeviceId}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, audioDeviceId: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-            >
-              <option value="">Default</option>
-              {devices.audio.map(d => (
-                <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Camera</label>
-            <select
-              value={devicePrefs.videoDeviceId}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, videoDeviceId: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-            >
-              <option value="">Default</option>
-              {devices.video.map(d => (
-                <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={!devicePrefs.mutedByDefault}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, mutedByDefault: !e.target.checked }))}
-              id="audioMuted"
-            />
-            <label htmlFor="audioMuted" className="text-sm">Audio attivo di default</label>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={devicePrefs.videoEnabled}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, videoEnabled: e.target.checked }))}
-              id="videoEnabled"
-            />
-            <label htmlFor="videoEnabled" className="text-sm">Video attivo di default</label>
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Risoluzione video preferita</label>
-            <select
-              value={devicePrefs.videoResolution}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, videoResolution: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-            >
-              <option value="">Default</option>
-              <option value="640x480">640x480</option>
-              <option value="1280x720">1280x720</option>
-              <option value="1920x1080">1920x1080</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-semibold mb-1">Frame rate preferito</label>
-            <input
-              type="number"
-              min={1}
-              max={120}
-              value={devicePrefs.videoFps}
-              onChange={e => setDevicePrefs(prev => ({ ...prev, videoFps: e.target.value }))}
-              className="w-full border rounded px-3 py-2"
-              placeholder="Default"
-            />
-          </div>
-          <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded">Salva dispositivi</button>
-          <div className="mt-3">
-            <div className="text-sm font-semibold mb-1">Anteprima video</div>
-            <div className="rounded border bg-black w-full max-w-xs overflow-hidden" style={{ aspectRatio: '4 / 3' }}>
-              <video ref={previewRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black" />
-            </div>
-          </div>
-        </form>
-      </div>
-
-      <div className="mt-6 bg-white rounded shadow p-4">
-        <h2 className="font-semibold text-lg mb-3">Rating & Stats</h2>
-        {rating || stats ? (
-          <div className="grid md:grid-cols-3 gap-4 text-sm">
-            <div className="bg-gray-50 rounded border p-3">
-              <div className="text-xs text-gray-500 uppercase mb-1">Rating</div>
-              <div>SR 501: <strong>{rating?.sr501?.toFixed?.(1) ?? rating?.sr501 ?? '1500'}</strong></div>
-              <div>SR 301: <strong>{rating?.sr301?.toFixed?.(1) ?? rating?.sr301 ?? '1500'}</strong></div>
-              <div>Match 501: {rating?.matches501 ?? 0}</div>
-              <div>Match 301: {rating?.matches301 ?? 0}</div>
-              <div>Rank Overall: {rating?.rankOverall ?? 'N/D'}</div>
-            </div>
-            <div className="bg-gray-50 rounded border p-3">
-              <div className="text-xs text-gray-500 uppercase mb-1">Stats</div>
-              <div>AVG: <strong>{stats?.avg ? stats.avg.toFixed(1) : 'N/D'}</strong></div>
-              <div>First 9: <strong>{stats?.first9 ? stats.first9.toFixed(1) : 'N/D'}</strong></div>
-              <div>Match giocati: {stats?.matches ?? 0}</div>
-            </div>
-            <div className="bg-gray-50 rounded border p-3">
-              <div className="text-xs text-gray-500 uppercase mb-1">Avatar & Banner</div>
-              <div className="flex items-center gap-2 mb-2">
-                {profile.profilePhoto && <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />}
-                <div className="text-xs text-gray-600 break-words">Avatar selezionato</div>
+      {activeTab === 'profile' && (
+        <>
+          <div className="grid md:grid-cols-2 gap-6">
+            <form onSubmit={saveProfile} className="bg-white rounded shadow p-4 space-y-3">
+              <h2 className="font-semibold text-lg">Dati profilo</h2>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Email</label>
+                <input type="text" value={profile.email} disabled className="w-full border rounded px-3 py-2 bg-gray-100" />
               </div>
-              <div className="text-xs text-gray-600 break-words">Banner: {profile.profileBanner || '—'}</div>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-gray-600">Nessun dato rating/stats disponibile.</p>
-        )}
-      </div>
-
-      <div className="mt-6 bg-white rounded shadow p-4">
-        <h2 className="font-semibold text-lg mb-2">Andamento AVG nel tempo</h2>
-        {history.length > 0 ? (
-          <svg viewBox="0 0 100 40" className="w-full h-40">
-            <polyline
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="1.5"
-              points={
-                history
-                  .slice() // non mutare l'originale
-                  .reverse() // most recent first -> invert for plotting left-to-right
-                  .map((h, idx) => {
-                    const x = (idx / Math.max(history.length - 1, 1)) * 100;
-                    const val = typeof h.avg === 'number' ? h.avg : 0;
-                    const clamped = Math.min(Math.max(val, 0), 180); // safeguard
-                    const y = 40 - (clamped / 180) * 35 - 2; // scale into viewbox
-                    return `${x},${y}`;
-                  })
-                  .join(' ')
-              }
-            />
-            {history
-              .slice()
-              .reverse()
-              .map((h, idx) => {
-                const x = (idx / Math.max(history.length - 1, 1)) * 100;
-                const val = typeof h.avg === 'number' ? h.avg : 0;
-                const clamped = Math.min(Math.max(val, 0), 180);
-                const y = 40 - (clamped / 180) * 35 - 2;
-                return <circle key={idx} cx={x} cy={y} r="1.2" fill="#0ea5e9" />;
-              })}
-          </svg>
-        ) : (
-          <p className="text-sm text-gray-600">Ancora nessun match registrato.</p>
-        )}
-        {history.length > 0 && (
-          <div className="mt-3 text-xs text-gray-600 space-y-1 max-h-32 overflow-y-auto">
-            {history.slice(0, 10).map((h, idx) => (
-              <div key={idx} className="flex justify-between border-b last:border-b-0 py-1">
-                <span>{new Date(h.match_date).toLocaleDateString()} ({h.mode || '501'})</span>
-                <span className="font-semibold">{h.avg ? h.avg.toFixed(1) : 'N/D'}</span>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Nickname</label>
+                <input
+                  type="text"
+                  value={profile.nickname}
+                  onChange={e => setProfile(prev => ({ ...prev, nickname: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                  required
+                />
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {showAvatarPicker && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded shadow-lg p-4 max-w-3xl w-full">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-lg">Seleziona avatar</h3>
-              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowAvatarPicker(false)}>Chiudi</button>
-            </div>
-            <div className="grid grid-cols-4 gap-3 max-h-96 overflow-auto">
-              {avatarOptions.map(src => (
+              <div>
+                <label className="block text-sm font-semibold mb-1">Foto profilo (URL)</label>
+                <input
+                  type="text"
+                  value={profile.profilePhoto || ''}
+                  onChange={e => setProfile(prev => ({ ...prev, profilePhoto: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                  placeholder="https://..."
+                />
+              </div>
+              <div className="flex items-center gap-2 mb-3">
                 <button
-                  key={src}
                   type="button"
-                  onClick={() => { setProfile(prev => ({ ...prev, profilePhoto: src })); setShowAvatarPicker(false); }}
-                  className={`border rounded p-1 bg-white ${profile.profilePhoto === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
+                  onClick={() => setShowAvatarPicker(true)}
+                  className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
                 >
-                  <img src={src} alt="avatar" className="w-full h-20 object-cover rounded" />
+                  Scegli da galleria avatar
                 </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showBannerPicker && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded shadow-lg p-4 max-w-4xl w-full">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-lg">Seleziona banner</h3>
-              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowBannerPicker(false)}>Chiudi</button>
-            </div>
-            <div className="grid grid-cols-3 gap-3 max-h-96 overflow-auto">
-              {bannerOptions.map(src => (
-                <button
-                  key={src}
-                  type="button"
-                  onClick={() => { setProfile(prev => ({ ...prev, profileBanner: src })); setShowBannerPicker(false); }}
-                  className={`border rounded p-1 bg-white ${profile.profileBanner === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
-                >
-                  <img src={src} alt="banner" className="w-full h-24 object-cover rounded" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showLayoutPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded shadow-lg p-5 max-w-4xl w-full">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-lg">
-                Anteprima layout: {profile.layoutStyle === 'beta01'
-                  ? 'LayoutBeta0.1 (dart board)'
-                  : profile.layoutStyle === 'dartscore'
-                    ? 'Layout Darts-Scoring'
-                    : 'LayoutBeta0.0 (classico)'}
-              </h3>
-              <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowLayoutPreview(false)}>Chiudi</button>
-            </div>
-            {profile.layoutStyle === 'beta01' ? (
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
-                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
-                  <div className="text-4xl font-extrabold text-lime-400">501</div>
-                  <div className="mt-2 text-xs text-gray-300">Turno: 140 | Frecce: 3/3</div>
-                  <div className="mt-2 flex gap-1">
-                    <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
-                    <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
-                    <span className="px-2 py-1 bg-slate-700 rounded">D10</span>
-                  </div>
+                {profile.profilePhoto && (
+                  <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />
+                )}
+              </div>
+              {profile.profilePhoto && (
+                <div className="mt-2">
+                  <img src={profile.profilePhoto} alt="Preview" className="w-32 h-32 object-cover rounded-full border" />
                 </div>
-                <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
-                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
-                  <div className="text-4xl font-extrabold text-lime-400">501</div>
-                  <div className="mt-2 text-xs text-gray-300">Turno: 85 | Frecce: 2/3</div>
-                  <div className="mt-2 flex gap-1">
-                    <span className="px-2 py-1 bg-slate-700 rounded">T19</span>
-                    <span className="px-2 py-1 bg-slate-700 rounded">T18</span>
-                    <span className="px-2 py-1 bg-slate-700 rounded opacity-50">—</span>
-                  </div>
+              )}
+              <div className="mt-4">
+                <label className="block text-sm font-semibold mb-1">Banner profilo (URL)</label>
+                <input
+                  type="text"
+                  value={profile.profileBanner || ''}
+                  onChange={e => setProfile(prev => ({ ...prev, profileBanner: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                  placeholder="https://..."
+                />
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <button
+                  type="button"
+                  onClick={() => setShowBannerPicker(true)}
+                  className="px-3 py-2 text-sm rounded bg-gray-200 hover:bg-gray-300"
+                >
+                  Scegli da galleria banner
+                </button>
+                {profile.profileBanner && (
+                  <div className="text-xs text-gray-600 truncate max-w-xs">Selezionato</div>
+                )}
+              </div>
+              {profile.profileBanner && (
+                <div className="mt-2">
+                  <img src={profile.profileBanner} alt="Preview banner" className="w-full max-w-md h-24 object-cover rounded border" />
+                </div>
+              )}
+              <div className="mt-4">
+                <label className="block text-sm font-semibold mb-1">Layout scoreboard preferito</label>
+                <select
+                  value={profile.layoutStyle}
+                  onChange={e => setProfile(prev => ({ ...prev, layoutStyle: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                >
+                  <option value="beta00">LayoutBeta0.0 (classico)</option>
+                  <option value="beta01">LayoutBeta0.1 (dart board)</option>
+                  <option value="dartscore">Layout Darts-Scoring</option>
+                </select>
+                <button
+                  type="button"
+                  className="mt-2 text-sm text-blue-600 underline"
+                  onClick={() => setShowLayoutPreview(true)}
+                >
+                  Mostra anteprima layout
+                </button>
+              </div>
+              <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded">Salva profilo</button>
+            </form>
+
+            <form onSubmit={saveDevices} className="bg-white rounded shadow p-4 space-y-3">
+              <h2 className="font-semibold text-lg">Impostazioni dispositivi</h2>
+              <button
+                type="button"
+                className="text-sm text-blue-600 underline"
+                onClick={requestDevicePermissions}
+              >
+                Rileva dispositivi (richiede permessi)
+              </button>
+              <div className="flex items-center gap-3">
+                <button type="button" className="text-sm text-blue-600 underline" onClick={startPreview}>
+                  Mostra anteprima cam
+                </button>
+                <div className="text-xs text-gray-500">(usa il dispositivo selezionato o default)</div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Microfono</label>
+                <select
+                  value={devicePrefs.audioDeviceId}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, audioDeviceId: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                >
+                  <option value="">Default</option>
+                  {devices.audio.map(d => (
+                    <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Camera</label>
+                <select
+                  value={devicePrefs.videoDeviceId}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, videoDeviceId: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                >
+                  <option value="">Default</option>
+                  {devices.video.map(d => (
+                    <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!devicePrefs.mutedByDefault}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, mutedByDefault: !e.target.checked }))}
+                  id="audioMuted"
+                />
+                <label htmlFor="audioMuted" className="text-sm">Audio attivo di default</label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={devicePrefs.videoEnabled}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, videoEnabled: e.target.checked }))}
+                  id="videoEnabled"
+                />
+                <label htmlFor="videoEnabled" className="text-sm">Video attivo di default</label>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Risoluzione video preferita</label>
+                <select
+                  value={devicePrefs.videoResolution}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, videoResolution: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                >
+                  <option value="">Default</option>
+                  <option value="640x480">640x480</option>
+                  <option value="1280x720">1280x720</option>
+                  <option value="1920x1080">1920x1080</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Frame rate preferito</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={devicePrefs.videoFps}
+                  onChange={e => setDevicePrefs(prev => ({ ...prev, videoFps: e.target.value }))}
+                  className="w-full border rounded px-3 py-2"
+                  placeholder="Default"
+                />
+              </div>
+              <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded">Salva dispositivi</button>
+              <div className="mt-3">
+                <div className="text-sm font-semibold mb-1">Anteprima video</div>
+                <div className="rounded border bg-black w-full max-w-xs overflow-hidden" style={{ aspectRatio: '4 / 3' }}>
+                  <video ref={previewRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black" />
                 </div>
               </div>
-            ) : profile.layoutStyle === 'dartscore' ? (
-              <div className="space-y-3">
-                <div className="grid md:grid-cols-[1fr_1.1fr_1fr] gap-3 text-sm">
-                  <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
-                    <div className="text-xs text-gray-400 uppercase mb-1">Player 1</div>
-                    <div className="text-5xl font-extrabold text-amber-400">501</div>
-                    <div className="mt-2 text-xs text-gray-300">Ultimo turno: 140 (60,60,20)</div>
-                  </div>
-                  <div className="rounded-xl bg-black text-white p-4 border-4 border-amber-500 shadow">
-                    <div className="text-center text-sm text-gray-300 mb-2">Inquadratura / Board</div>
-                    <div className="w-full h-32 bg-gradient-to-b from-slate-800 to-slate-950 rounded-lg" />
-                  </div>
-                  <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
-                    <div className="text-xs text-gray-400 uppercase mb-1 text-right">Player 2</div>
-                    <div className="text-5xl font-extrabold text-amber-400 text-right">501</div>
-                    <div className="mt-2 text-xs text-gray-300 text-right">Ultimo turno: 85 (57,28,-)</div>
-                  </div>
+            </form>
+          </div>
+
+          <div className="mt-6 bg-white rounded shadow p-4">
+            <h2 className="font-semibold text-lg mb-3">Rating & Stats</h2>
+            {rating || stats ? (
+              <div className="grid md:grid-cols-3 gap-4 text-sm">
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Rating</div>
+                  <div>SR 501: <strong>{rating?.sr501?.toFixed?.(1) ?? rating?.sr501 ?? '1500'}</strong></div>
+                  <div>SR 301: <strong>{rating?.sr301?.toFixed?.(1) ?? rating?.sr301 ?? '1500'}</strong></div>
+                  <div>Match 501: {rating?.matches501 ?? 0}</div>
+                  <div>Match 301: {rating?.matches301 ?? 0}</div>
+                  <div>Rank Overall: {rating?.rankOverall ?? 'N/D'}</div>
                 </div>
-                <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-gray-200">
-                  Tastiera 1-20 + Miss/S-Bull/Bull sotto al video
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Stats</div>
+                  <div>AVG: <strong>{stats?.avg ? stats.avg.toFixed(1) : 'N/D'}</strong></div>
+                  <div>First 9: <strong>{stats?.first9 ? stats.first9.toFixed(1) : 'N/D'}</strong></div>
+                  <div>Match giocati: {stats?.matches ?? 0}</div>
+                </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Avatar & Banner</div>
+                  <div className="flex items-center gap-2 mb-2">
+                    {profile.profilePhoto && <img src={profile.profilePhoto} alt="avatar" className="w-10 h-10 rounded-full object-cover border" />}
+                    <div className="text-xs text-gray-600 break-words">Avatar selezionato</div>
+                  </div>
+                  <div className="text-xs text-gray-600 break-words">Banner: {profile.profileBanner || '—'}</div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
-                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
-                  <div className="text-5xl font-extrabold text-lime-400">501</div>
-                  <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 140</div>
-                  <div className="mt-2 flex gap-1">
-                    <span className="px-2 py-1 bg-gray-800 rounded">60</span>
-                    <span className="px-2 py-1 bg-gray-800 rounded">60</span>
-                    <span className="px-2 py-1 bg-gray-800 rounded">20</span>
+              <p className="text-sm text-gray-600">Nessun dato rating/stats disponibile.</p>
+            )}
+          </div>
+
+          <div className="mt-6 bg-white rounded shadow p-4">
+            <h2 className="font-semibold text-lg mb-2">Andamento AVG nel tempo</h2>
+            {history.length > 0 ? (
+              <svg viewBox="0 0 100 40" className="w-full h-40">
+                <polyline
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth="1.5"
+                  points={
+                    history
+                      .slice()
+                      .reverse()
+                      .map((h, idx) => {
+                        const x = (idx / Math.max(history.length - 1, 1)) * 100;
+                        const val = typeof h.avg === 'number' ? h.avg : 0;
+                        const clamped = Math.min(Math.max(val, 0), 180);
+                        const y = 40 - (clamped / 180) * 35 - 2;
+                        return `${x},${y}`;
+                      })
+                      .join(' ')
+                  }
+                />
+                {history
+                  .slice()
+                  .reverse()
+                  .map((h, idx) => {
+                    const x = (idx / Math.max(history.length - 1, 1)) * 100;
+                    const val = typeof h.avg === 'number' ? h.avg : 0;
+                    const clamped = Math.min(Math.max(val, 0), 180);
+                    const y = 40 - (clamped / 180) * 35 - 2;
+                    return <circle key={idx} cx={x} cy={y} r="1.2" fill="#0ea5e9" />;
+                  })}
+              </svg>
+            ) : (
+              <p className="text-sm text-gray-600">Ancora nessun match registrato.</p>
+            )}
+            {history.length > 0 && (
+              <div className="mt-3 text-xs text-gray-600 space-y-1 max-h-32 overflow-y-auto">
+                {history.slice(0, 10).map((h, idx) => (
+                  <div key={idx} className="flex justify-between border-b last:border-b-0 py-1">
+                    <span>{new Date(h.match_date).toLocaleDateString()} ({h.mode || '501'})</span>
+                    <span className="font-semibold">{h.avg ? h.avg.toFixed(1) : 'N/D'}</span>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {showAvatarPicker && (
+            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+              <div className="bg-white rounded shadow-lg p-4 max-w-3xl w-full">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-lg">Seleziona avatar</h3>
+                  <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowAvatarPicker(false)}>Chiudi</button>
                 </div>
-                <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
-                  <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
-                  <div className="text-5xl font-extrabold text-lime-400">501</div>
-                  <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 85</div>
-                  <div className="mt-2 flex gap-1">
-                    <span className="px-2 py-1 bg-gray-800 rounded">57</span>
-                    <span className="px-2 py-1 bg-gray-800 rounded">28</span>
-                    <span className="px-2 py-1 bg-gray-800 rounded opacity-50">—</span>
+                <div className="grid grid-cols-4 gap-3 max-h-96 overflow-auto">
+                  {avatarOptions.map(src => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => { setProfile(prev => ({ ...prev, profilePhoto: src })); setShowAvatarPicker(false); }}
+                      className={`border rounded p-1 bg-white ${profile.profilePhoto === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
+                    >
+                      <img src={src} alt="avatar" className="w-full h-20 object-cover rounded" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showBannerPicker && (
+            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+              <div className="bg-white rounded shadow-lg p-4 max-w-4xl w-full">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-lg">Seleziona banner</h3>
+                  <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowBannerPicker(false)}>Chiudi</button>
+                </div>
+                <div className="grid grid-cols-3 gap-3 max-h-96 overflow-auto">
+                  {bannerOptions.map(src => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => { setProfile(prev => ({ ...prev, profileBanner: src })); setShowBannerPicker(false); }}
+                      className={`border rounded p-1 bg-white ${profile.profileBanner === src ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200'}`}
+                    >
+                      <img src={src} alt="banner" className="w-full h-24 object-cover rounded" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showLayoutPreview && (
+            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+              <div className="bg-white rounded shadow-lg p-5 max-w-4xl w-full">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-lg">
+                    Anteprima layout: {profile.layoutStyle === 'beta01'
+                      ? 'LayoutBeta0.1 (dart board)'
+                      : profile.layoutStyle === 'dartscore'
+                        ? 'Layout Darts-Scoring'
+                        : 'LayoutBeta0.0 (classico)'}
+                  </h3>
+                  <button className="text-sm text-gray-500 hover:text-gray-700" onClick={() => setShowLayoutPreview(false)}>Chiudi</button>
+                </div>
+                {profile.layoutStyle === 'beta01' ? (
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
+                      <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
+                      <div className="text-4xl font-extrabold text-lime-400">501</div>
+                      <div className="mt-2 text-xs text-gray-300">Turno: 140 | Frecce: 3/3</div>
+                      <div className="mt-2 flex gap-1">
+                        <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
+                        <span className="px-2 py-1 bg-slate-700 rounded">T20</span>
+                        <span className="px-2 py-1 bg-slate-700 rounded">D10</span>
+                      </div>
+                    </div>
+                    <div className="border rounded-lg p-3 bg-slate-900 text-white shadow">
+                      <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
+                      <div className="text-4xl font-extrabold text-lime-400">501</div>
+                      <div className="mt-2 text-xs text-gray-300">Turno: 85 | Frecce: 2/3</div>
+                      <div className="mt-2 flex gap-1">
+                        <span className="px-2 py-1 bg-slate-700 rounded">T19</span>
+                        <span className="px-2 py-1 bg-slate-700 rounded">T18</span>
+                        <span className="px-2 py-1 bg-slate-700 rounded opacity-50">—</span>
+                      </div>
+                    </div>
                   </div>
+                ) : profile.layoutStyle === 'dartscore' ? (
+                  <div className="space-y-3">
+                    <div className="grid md:grid-cols-[1fr_1.1fr_1fr] gap-3 text-sm">
+                      <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
+                        <div className="text-xs text-gray-400 uppercase mb-1">Player 1</div>
+                        <div className="text-5xl font-extrabold text-amber-400">501</div>
+                        <div className="mt-2 text-xs text-gray-300">Ultimo turno: 140 (60,60,20)</div>
+                      </div>
+                      <div className="rounded-xl bg-black text-white p-4 border-4 border-amber-500 shadow">
+                        <div className="text-center text-sm text-gray-300 mb-2">Inquadratura / Board</div>
+                        <div className="w-full h-32 bg-gradient-to-b from-slate-800 to-slate-950 rounded-lg" />
+                      </div>
+                      <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-700 shadow-inner">
+                        <div className="text-xs text-gray-400 uppercase mb-1 text-right">Player 2</div>
+                        <div className="text-5xl font-extrabold text-amber-400 text-right">501</div>
+                        <div className="mt-2 text-xs text-gray-300 text-right">Ultimo turno: 85 (57,28,-)</div>
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-gray-200">
+                      Tastiera 1-20 + Miss/S-Bull/Bull sotto al video
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
+                      <div className="text-xs text-gray-400 uppercase mb-1">Giocatore A</div>
+                      <div className="text-5xl font-extrabold text-lime-400">501</div>
+                      <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 140</div>
+                      <div className="mt-2 flex gap-1">
+                        <span className="px-2 py-1 bg-gray-800 rounded">60</span>
+                        <span className="px-2 py-1 bg-gray-800 rounded">60</span>
+                        <span className="px-2 py-1 bg-gray-800 rounded">20</span>
+                      </div>
+                    </div>
+                    <div className="border rounded-lg p-3 bg-gray-900 text-white shadow">
+                      <div className="text-xs text-gray-400 uppercase mb-1">Giocatore B</div>
+                      <div className="text-5xl font-extrabold text-lime-400">501</div>
+                      <div className="mt-2 text-xs text-gray-300">Ultimo punteggio: 85</div>
+                      <div className="mt-2 flex gap-1">
+                        <span className="px-2 py-1 bg-gray-800 rounded">57</span>
+                        <span className="px-2 py-1 bg-gray-800 rounded">28</span>
+                        <span className="px-2 py-1 bg-gray-800 rounded opacity-50">—</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {activeTab === 'training' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded shadow p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h2 className="font-semibold text-lg">KPI Allenamenti</h2>
+              <div className="text-xs text-gray-500">
+                Ultima sessione: {formatDateTime(trainingKpis.lastSessionAt)}
+              </div>
+            </div>
+            {trainingError && <div className="text-sm text-red-600 mb-2">{trainingError}</div>}
+            {trainingLoading ? (
+              <div className="text-sm text-gray-500">Caricamento KPI...</div>
+            ) : (
+              <div className="grid md:grid-cols-3 gap-3 text-sm">
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Sessioni</div>
+                  <div>Totali: <strong>{trainingKpis.totalSessions}</strong></div>
+                  <div>Completate: {trainingKpis.completedSessions}</div>
+                  <div>In corso: {trainingKpis.inProgressSessions}</div>
+                  <div>Abbandonate: {trainingKpis.abandonedSessions}</div>
+                  <div>Completamento: {formatPercent(trainingKpis.completionRate)}</div>
                 </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Frecce & Colpi</div>
+                  <div>Frecce totali: <strong>{trainingKpis.totalDarts}</strong></div>
+                  <div>Colpi utili: {trainingKpis.totalHits}</div>
+                  <div>Miss: {trainingKpis.totalMisses}</div>
+                  <div>Hit rate: {formatPercent(trainingKpis.hitRate)}</div>
+                  <div>Media frecce/sessione: {Number.isFinite(trainingKpis.avgDartsPerSession) ? trainingKpis.avgDartsPerSession.toFixed(1) : 'N/D'}</div>
+                  <div>Media colpi/sessione: {Number.isFinite(trainingKpis.avgHitsPerSession) ? trainingKpis.avgHitsPerSession.toFixed(1) : 'N/D'}</div>
+                </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Segni</div>
+                  <div>Singoli: {trainingKpis.singles}</div>
+                  <div>Doppi: {trainingKpis.doubles}</div>
+                  <div>Tripli: {trainingKpis.triples}</div>
+                  <div>Bull singoli: {trainingKpis.bullSingles}</div>
+                  <div>Bull doppi: {trainingKpis.bullDoubles}</div>
+                </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Checkout</div>
+                  <div>Tentativi: <strong>{trainingKpis.checkoutAttempts}</strong></div>
+                  <div>Riusciti: {trainingKpis.checkoutSuccess}</div>
+                  <div>Successo: {formatPercent(trainingKpis.checkoutRate)}</div>
+                  <div>121 tentativi: {trainingKpis.checkout121Attempts}</div>
+                  <div>121 riusciti: {trainingKpis.checkout121Success}</div>
+                  <div>121 success: {formatPercent(trainingKpis.checkout121Rate)}</div>
+                </div>
+              </div>
+            )}
+            {!trainingLoading && trainingKpis.totalSessions === 0 && (
+              <div className="text-xs text-gray-500 mt-3">
+                Nessuna sessione registrata: i KPI si popolano quando salvi i risultati delle sessioni.
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded shadow p-4">
+            <h2 className="font-semibold text-lg mb-3">Dettaglio per routine</h2>
+            {trainingLoading ? (
+              <div className="text-sm text-gray-500">Caricamento routine...</div>
+            ) : trainingKpis.routines.length === 0 ? (
+              <div className="text-sm text-gray-500">Nessuna routine ancora avviata.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="text-left text-xs text-gray-500 uppercase border-b">
+                    <tr>
+                      <th className="py-2 pr-4">Routine</th>
+                      <th className="py-2 pr-4">Sessioni</th>
+                      <th className="py-2 pr-4">Completate</th>
+                      <th className="py-2 pr-4">In corso</th>
+                      <th className="py-2 pr-4">Abbandonate</th>
+                      <th className="py-2 pr-4">Completamento</th>
+                      <th className="py-2 pr-4">Ultima</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trainingKpis.routines.map((routine) => (
+                      <tr key={routine.id} className="border-b last:border-b-0">
+                        <td className="py-2 pr-4 font-semibold text-gray-900">{routine.title}</td>
+                        <td className="py-2 pr-4">{routine.sessions}</td>
+                        <td className="py-2 pr-4">{routine.completed}</td>
+                        <td className="py-2 pr-4">{routine.inProgress}</td>
+                        <td className="py-2 pr-4">{routine.abandoned}</td>
+                        <td className="py-2 pr-4">{formatPercent(routine.completionRate)}</td>
+                        <td className="py-2 pr-4 text-xs text-gray-500">{formatDateTime(routine.lastAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

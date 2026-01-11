@@ -217,6 +217,20 @@ db.serialize(() => {
 
   // Migrazioni additive
   db.run(`ALTER TABLE user_match_history ADD COLUMN details TEXT`, () => {});
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS training_sessions (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      routine_id TEXT NOT NULL,
+      routine_title TEXT,
+      status TEXT DEFAULT 'in_progress',
+      data TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `);
 });
 
 export default db; // Usa "export default" invece di "module.exports"

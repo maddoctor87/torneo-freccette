@@ -13,6 +13,7 @@ import userRoutes from './routes/users.js';
 import singleMatchesRoutes from './routes/singleMatches.js';
 import adminRoutes from './routes/admin.js';
 import assetsRoutes from './routes/assets.js';
+import trainingRoutes from './routes/training.js';
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +55,7 @@ app.use('/api', userRoutes);
 app.use('/api', singleMatchesRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', assetsRoutes);
+app.use('/api', trainingRoutes);
 app.use(express.text({ type: 'text/plain' }));
 
 // SPA fallback per qualsiasi percorso sotto /freccette
