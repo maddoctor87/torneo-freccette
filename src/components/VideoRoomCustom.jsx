@@ -1,18 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { signalingSocket as socket } from '../services/signalingSocket';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { io } from 'socket.io-client';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
 
-const SIGNALING_URL = resolveSignalingUrl();
 const STUN_SERVERS = getIceServers();
 const ICE_POLICY = getIcePolicy();
-
-const socket = io(SIGNALING_URL, {
-  path: '/socket.io',
-  transports: ['websocket', 'polling'],
-  auth: { token: localStorage.getItem('token') }
-});
 
 export default function VideoRoomCustom({ user }) {
   const { roomName } = useParams();

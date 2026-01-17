@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
+import { signalingSocket as socket } from '../services/signalingSocket';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { isTokenValid } from '../utils/authToken';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
 import {
   DEFAULT_FINISH_RULE,
@@ -16,16 +15,9 @@ import {
   getDefaultInRule
 } from '../../lib/gameRules.js';
 
-const SIGNALING_URL = resolveSignalingUrl();
 const STUN_SERVERS = getIceServers();
 const ICE_POLICY = getIcePolicy();
 import checkoutTable from '../data/checkoutTable.json';
-
-const socket = io(SIGNALING_URL, {
-  path: '/socket.io',
-  transports: ['websocket', 'polling'],
-  auth: { token: localStorage.getItem('token') }
-});
 
 export default function SingleMatchRoom({ user }) {
   const { roomName } = useParams();

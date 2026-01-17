@@ -17,16 +17,7 @@ const TrainingSessions = lazy(() => import('./components/TrainingSessions'));
 const TrainingSessionDetail = lazy(() => import('./components/TrainingSessionDetail'));
 import { fetchWithAuth } from './utils/fetchWithAuth';
 import { isTokenValid } from './utils/authToken';
-import io from 'socket.io-client';
-import { resolveSignalingUrl } from './utils/resolveSignalingUrl';
-
-const SIGNALING_URL = resolveSignalingUrl();
-const socket = io(SIGNALING_URL, {
-  path: '/socket.io',
-  transports: ['websocket', 'polling'],
-  auth: { token: localStorage.getItem('token') }
-});
-
+import { signalingSocket as socket } from './services/signalingSocket';
 function App() {
   const [user, setUser] = useState(null);
   const location = useLocation();

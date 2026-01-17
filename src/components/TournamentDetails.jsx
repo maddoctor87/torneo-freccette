@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { signalingSocket as socket } from '../services/signalingSocket';
 import { useParams, useNavigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
 import {
   DEFAULT_GAME_TYPE,
   resolveFinishRule,
@@ -12,14 +11,6 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL;
 const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
-const SIGNALING_URL = resolveSignalingUrl();
-
-const socket = io(SIGNALING_URL, {
-  path: '/socket.io',
-  transports: ['websocket', 'polling'],
-  auth: { token: localStorage.getItem('token') }
-});
-
 const restructureBrackets = (flatBrackets) => {
   if (!Array.isArray(flatBrackets)) return [];
   if (Array.isArray(flatBrackets[0])) return flatBrackets;

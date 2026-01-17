@@ -1,19 +1,10 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { signalingSocket as socket } from '../services/signalingSocket';
 import { isTokenValid } from '../utils/authToken';
 import React, { useCallback, useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
 import { Link, useNavigate } from 'react-router-dom';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
-
 const API_URL = import.meta.env.VITE_API_URL;
 const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`; // endpoint protetti sotto /api
-const SIGNALING_URL = resolveSignalingUrl();
-const socket = io(SIGNALING_URL, {
-  path: '/socket.io',
-  transports: ['websocket', 'polling'],
-  auth: { token: localStorage.getItem('token') }
-});
-
 function Dashboard({ user }) {
   const [tournaments, setTournaments] = useState([]);
   const [error, setError] = useState('');
