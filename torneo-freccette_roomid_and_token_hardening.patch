@@ -1,0 +1,154 @@
+diff --git a/server/video-signaling.js b/server/video-signaling.js
+index 80a5b1e..2281998 100644
+--- a/server/video-signaling.js
++++ b/server/video-signaling.js
+@@ -31,6 +31,16 @@ const USERS_DB_PATH = path.join(process.cwd(), 'users.db');
+ const SECRET_KEY = JWT_SECRET;
+ const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'https://mad-dev.ddns.net,http://localhost:5173').split(',').map(o => o.trim()).filter(Boolean);
+ 
++// Room id hardening: evita path traversal e input arbitrari (file/log/db keys)
++const ROOM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
++function normalizeRoomId(value) {
++  return typeof value === 'string' ? value.trim() : '';
++}
++function isValidRoomId(value) {
++  const room = normalizeRoomId(value);
++  return ROOM_ID_RE.test(room);
++}
++
+ // Express per API REST
+ const app = express();
+ app.use(express.json());
+@@ -432,6 +442,7 @@ function updateUserStatsFromLog(roomState) {
+ 
+ function persistRoomState(room) {
+   const state = rooms[room];
++  if (state?.ephemeral) return;
+   if (!state || !storageDb) return;
+   // Costruisci elenco giocatori ordinato in base ai ruoli
+   const roles = state.playerRoles || {};
+@@ -516,18 +527,48 @@ function loadAllStates() {
+ }
+ 
+ // Espone il log di un match (turni, leg, tempi)
++// Di default richiede autenticazione (admin o partecipante). Per log pubblici: setta PUBLIC_MATCH_LOGS=true
+ app.get('/single-matches/:id/log', (req, res) => {
+-  const id = req.params.id;
++  const id = normalizeRoomId(req.params.id);
++  if (!isValidRoomId(id)) return res.status(400).json({ error: 'Id match non valido' });
++
++  const publicLogs = String(process.env.PUBLIC_MATCH_LOGS || '').toLowerCase() === 'true';
++  let authUser = null;
++  if (!publicLogs) {
++    const authHeader = req.headers.authorization || '';
++    const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
++    if (!token) return res.status(401).json({ error: 'Token mancante' });
++    try {
++      authUser = jwt.verify(token, SECRET_KEY);
++    } catch {
++      return res.status(401).json({ error: 'Token non valido' });
++    }
++    const state = rooms[id];
++    const isParticipant = !!state?.players?.includes(authUser.nickname);
++    const isAdmin = authUser.role === 'admin';
++  }
++
++  // Authorization check (JS)
++  if (!publicLogs) {
++    const state = rooms[id];
++    const isParticipant = !!state?.players?.includes(authUser.nickname);
++    const isAdmin = authUser.role === 'admin';
++    if (!isAdmin && !isParticipant) {
++      return res.status(403).json({ error: 'Non autorizzato' });
++    }
++  }
++
+   const logPath = getLogPath(id);
+   if (!fs.existsSync(logPath)) return res.status(404).json({ error: 'Log non trovato' });
+   try {
+     const data = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+     res.json(data);
+-  } catch (err) {
++  } catch {
+     res.status(500).json({ error: 'Errore lettura log' });
+   }
+ });
+ 
++
+ // Leaderboard ratings
+ app.get('/leaderboard', (req, res) => {
+   if (!usersDb) return res.json({ sr301: [], sr501: [], overall: [] });
+@@ -564,7 +605,7 @@ function pickStartingIndex(roomState) {
+ 
+ function ensurePublished(room) {
+   const state = rooms[room];
+-  if (!state || state.isTournamentMatch || !state.settings || !state.settings.settingsConfirmed) return;
++  if (!state || state.ephemeral || state.isTournamentMatch || !state.settings || !state.settings.settingsConfirmed) return;
+   const alreadyCompleted = completedMatches.find(m => m.id === room || m.roomName === room);
+   if (alreadyCompleted) return;
+   addPublishedEntry(room, state);
+@@ -611,6 +652,7 @@ app.post('/tournament-matches', (req, res) => {
+   } = req.body || {};
+ 
+   if (!roomId) return res.status(400).json({ error: 'roomId mancante' });
++  if (!isValidRoomId(roomId)) return res.status(400).json({ error: 'roomId non valido' });
+ 
+   if (rooms[roomId]?.matchStarted || rooms[roomId]?.matchEnded) {
+     return res.json({ ok: true, roomId, status: 'locked' });
+@@ -685,7 +727,8 @@ app.post('/single-matches/:id/remove-player', (req, res) => {
+   } else {
+     return res.status(401).json({ error: 'Token mancante' });
+   }
+-  const id = req.params.id;
++  const id = normalizeRoomId(req.params.id);
++  if (!isValidRoomId(id)) return res.status(400).json({ error: 'Id match non valido' });
+   const nickname = String(req.body?.nickname || '').trim();
+   if (!nickname) return res.status(400).json({ error: 'Nickname mancante' });
+   const state = rooms[id];
+@@ -737,7 +780,8 @@ app.delete('/single-matches/:id', (req, res) => {
+   } else {
+     return res.status(401).json({ error: 'Token mancante' });
+   }
+-  const id = req.params.id;
++  const id = normalizeRoomId(req.params.id);
++  if (!isValidRoomId(id)) return res.status(400).json({ error: 'Id match non valido' });
+   const removeFromDb = () => {
+     if (storageDb) {
+       storageDb.run('DELETE FROM match_states WHERE id = ?', [id]);
+@@ -839,6 +883,11 @@ io.on('connection', (socket) => {
+   });
+ 
+   socket.on('join', ({ room, role, nickname, playMode }) => {
++    room = normalizeRoomId(room);
++    if (!isValidRoomId(room)) {
++      socket.emit('room-error', { error: 'Room non valida.' });
++      return;
++    }
+     const authUser = socket.data?.user;
+     const isPrivilegedRole = role === 'player1' || role === 'player2' || role === 'arbitro';
+     if (!rooms[room]) {
+@@ -856,6 +905,8 @@ io.on('connection', (socket) => {
+     const roomState = rooms[room];
+     const settingsMode = roomState.settings?.playMode || roomState.playMode || null;
+     const localMode = settingsMode ? settingsMode === 'local' : playMode === 'local';
++    // Se la stanza e' locale e senza autenticazione, la trattiamo come effimera (no persist su disco/DB)
++    roomState.ephemeral = !!(localMode && !authUser);
+     if (!authUser && !localMode) {
+       socket.emit('auth-error', { error: 'Autenticazione richiesta per questa stanza.' });
+       return;
+diff --git a/src/utils/authToken.js b/src/utils/authToken.js
+index 9fea884..d360b47 100644
+--- a/src/utils/authToken.js
++++ b/src/utils/authToken.js
+@@ -3,7 +3,10 @@ export function isTokenValid(token) {
+   const parts = token.split('.');
+   if (parts.length < 2) return false;
+   try {
+-    const payload = JSON.parse(atob(parts[1]));
++    // JWT usa base64url, non base64 standard
++    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
++    while (b64.length % 4) b64 += '=';
++    const payload = JSON.parse(atob(b64));
+     if (!payload || typeof payload.exp !== 'number') return false;
+     return payload.exp * 1000 > Date.now();
+   } catch {
