@@ -36,6 +36,39 @@ const toNumber = (value) => {
   return Number.isFinite(num) ? num : 0;
 };
 
+const POWER33_CODE_REGEX = /^(S|D|T)(\d{1,2})(I|O)?$/;
+
+const normalizePower33Shot = (shot) => {
+  if (shot === '' || shot === null || shot === undefined) return null;
+  if (typeof shot === 'string') {
+    const trimmed = shot.trim().toUpperCase();
+    if (!trimmed) return null;
+    if (trimmed === 'S') return { value: 1, kind: 'S' };
+    if (trimmed === 'D') return { value: 2, kind: 'D' };
+    if (trimmed === 'T') return { value: 3, kind: 'T' };
+    if (trimmed === 'SB') return { value: 2, kind: 'SB' };
+    if (trimmed === 'DB') return { value: 5, kind: 'DB' };
+    if (trimmed === 'M') return { value: 0, kind: 'M' };
+    const match = trimmed.match(POWER33_CODE_REGEX);
+    if (match) {
+      const value = match[1] === 'S' ? 1 : match[1] === 'D' ? 2 : 3;
+      return { value, kind: match[1] };
+    }
+    const num = Number(trimmed);
+    if (Number.isFinite(num)) return { value: num, kind: null };
+    return null;
+  }
+  if (typeof shot === 'number' && Number.isFinite(shot)) {
+    if (shot === 1) return { value: 1, kind: 'S' };
+    if (shot === 2) return { value: 2, kind: 'D' };
+    if (shot === 3) return { value: 3, kind: 'T' };
+    if (shot === 5) return { value: 5, kind: 'DB' };
+    if (shot === 0) return { value: 0, kind: 'M' };
+    return { value: shot, kind: null };
+  }
+  return null;
+};
+
 const extractDarts = (entry) => {
   if (!entry) return 0;
   if (typeof entry.darts === 'number') return entry.darts;
@@ -157,7 +190,29 @@ const computeTrainingKpis = (sessions) => {
       }
       const sectionId = section?.id || '';
       const entries = Array.isArray(section?.entries) ? section.entries : [];
-      entries.forEach((entry) => {
+      const runs = Array.isArray(section?.runs) ? section.runs : [];
+      const runEntries = runs.flatMap((run) => (Array.isArray(run?.entries) ? run.entries : []));
+      const allEntries = [...entries, ...runEntries];
+      allEntries.forEach((entry) => {
+        const shotItems = Array.isArray(entry?.shots)
+          ? entry.shots.filter((shot) => shot !== '' && shot !== null && shot !== undefined)
+          : [];
+        if (shotItems.length) {
+          summary.totalDarts += shotItems.length;
+          shotItems.forEach((shot) => {
+            const normalized = normalizePower33Shot(shot);
+            if (!normalized) return;
+            const { value, kind } = normalized;
+            if (value > 0) summary.totalHits += 1;
+            else summary.totalMisses += 1;
+            if (kind === 'S') summary.singles += 1;
+            if (kind === 'D') summary.doubles += 1;
+            if (kind === 'T') summary.triples += 1;
+            if (kind === 'SB') summary.bullSingles += 1;
+            if (kind === 'DB') summary.bullDoubles += 1;
+          });
+          return;
+        }
         const marks = collectMarks(entry);
         const hasMarks = marks.length > 0;
         if (hasMarks) {

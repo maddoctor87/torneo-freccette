@@ -5,6 +5,16 @@ import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { isTokenValid } from '../utils/authToken';
 import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
+import {
+  DEFAULT_FINISH_RULE,
+  DEFAULT_GAME_TYPE,
+  DEFAULT_IN_RULE,
+  DEFAULT_PLAY_MODE,
+  DEFAULT_START_RULE,
+  formatFinishRuleLabel,
+  formatInRuleLabel,
+  getDefaultInRule
+} from '../../lib/gameRules.js';
 
 const SIGNALING_URL = resolveSignalingUrl();
 const STUN_SERVERS = getIceServers();
@@ -36,16 +46,16 @@ export default function SingleMatchRoom({ user }) {
   const player1NameParam = searchParams.get('player1Name');
   const player2NameParam = searchParams.get('player2Name');
 
-  const [gameType, setGameType] = useState('501');
+  const [gameType, setGameType] = useState(DEFAULT_GAME_TYPE);
   const [bestOf, setBestOf] = useState(3);
-  const [finishRule, setFinishRule] = useState('single-out');
-  const [inRule, setInRule] = useState('any-in');
-  const [startRule, setStartRule] = useState('random');
+  const [finishRule, setFinishRule] = useState(DEFAULT_FINISH_RULE);
+  const [inRule, setInRule] = useState(DEFAULT_IN_RULE);
+  const [startRule, setStartRule] = useState(DEFAULT_START_RULE);
   const [startWinner, setStartWinner] = useState('');
   const [startScore, setStartScore] = useState({});
   const [settingsConfirmed, setSettingsConfirmed] = useState(false);
   const [maxPlayers, setMaxPlayers] = useState(2);
-  const [playMode, setPlayMode] = useState(playModeParam === 'local' ? 'local' : 'online');
+  const [playMode, setPlayMode] = useState(playModeParam === 'local' ? 'local' : DEFAULT_PLAY_MODE);
   const [players, setPlayers] = useState([]);
   const [playerRoles, setPlayerRoles] = useState({ player1: '', player2: '' });
   const [matchStarted, setMatchStarted] = useState(false);
@@ -57,11 +67,13 @@ export default function SingleMatchRoom({ user }) {
   const [scores, setScores] = useState({});
   const [currentTurn, setCurrentTurn] = useState(0);
   const [turnHistory, setTurnHistory] = useState([]);
+  const [turnBuffer, setTurnBuffer] = useState(null);
   const [scoreError, setScoreError] = useState('');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [audioOutputEnabled, setAudioOutputEnabled] = useState(true);
   const [videoEnabled, setVideoEnabled] = useState(true);
   const [videoResolution, setVideoResolution] = useState('');
   const [videoFps, setVideoFps] = useState('');
@@ -237,6 +249,20 @@ export default function SingleMatchRoom({ user }) {
   })();
   const [currentRole, setCurrentRole] = useState(inferredInitialRole);
   const isLocal = playMode === 'local';
+  const ensureSocketAuth = () => {
+    if (isLocal) {
+      if (socket.disconnected) socket.connect();
+      return false;
+    }
+    const token = localStorage.getItem('token');
+    const needsRefresh = socket.auth?.token !== token;
+    if (needsRefresh) {
+      socket.auth = { token };
+      if (socket.connected) socket.disconnect();
+    }
+    if (socket.disconnected) socket.connect();
+    return needsRefresh;
+  };
 
   useEffect(() => {
     if (isLocal) return;
@@ -303,9 +329,7 @@ export default function SingleMatchRoom({ user }) {
 
   useEffect(() => {
     if (inRuleTouchedRef.current) return;
-    const parsed = Number(gameType);
-    const nextInRule = parsed === 301 ? 'double-in' : 'any-in';
-    setInRule(nextInRule);
+    setInRule(getDefaultInRule(gameType));
   }, [gameType]);
 
   // Sincronizzazione impostazioni
@@ -360,7 +384,7 @@ export default function SingleMatchRoom({ user }) {
   useEffect(() => {
     if (!effectiveNickname) return;
     if (!isLocal && !isTokenValid(localStorage.getItem('token'))) return;
-    if (socket.disconnected) socket.connect();
+    if (ensureSocketAuth()) return;
     socket.emit('join', { room: roomName, role: currentRole, nickname: effectiveNickname, playMode });
     socket.emit('request-state', { room: roomName });
     // eslint-disable-next-line
@@ -371,6 +395,7 @@ export default function SingleMatchRoom({ user }) {
     if (!effectiveNickname) return;
     const onConnect = () => {
       if (!isLocal && !isTokenValid(localStorage.getItem('token'))) return;
+      if (ensureSocketAuth()) return;
       socket.emit('join', { room: roomName, role: currentRole, nickname: effectiveNickname, playMode });
       socket.emit('request-state', { room: roomName });
     };
@@ -514,13 +539,17 @@ export default function SingleMatchRoom({ user }) {
           needsOffer = true;
         } catch { /* ignore */ }
       }
-      if (needsOffer && pc.signalingState === 'stable' && pc._peerId) {
+      if (needsOffer && pc.signalingState === 'stable' && pc._peerId && !pc._makingOffer) {
+        pc._makingOffer = true;
         pc.createOffer()
           .then(offer => pc.setLocalDescription(offer))
           .then(() => {
             socket.emit('signal', { room: roomName, data: { to: pc._peerId, sdp: pc.localDescription, nickname: effectiveNickname } });
           })
-          .catch(err => console.warn('Errore createOffer', err?.message));
+          .catch(err => console.warn('Errore createOffer', err?.message))
+          .finally(() => {
+            pc._makingOffer = false;
+          });
       }
     });
   }, [localStream, audioEnabled, videoEnabled, isLocal, roomName, effectiveNickname]);
@@ -628,6 +657,8 @@ export default function SingleMatchRoom({ user }) {
         iceTransportPolicy: ICE_POLICY
       });
       pc._peerId = peerId; // keep peer id for late renegotiation
+      pc._makingOffer = false;
+      pc._ignoreOffer = false;
       peers[peerId] = pc;
       pendingCandidatesRef.current[peerId] = pendingCandidatesRef.current[peerId] || [];
       const stream = localStreamRef.current;
@@ -665,11 +696,14 @@ export default function SingleMatchRoom({ user }) {
       const pc = createPeerConnection(peerId);
       if (!shouldOffer(peerId)) return;
       try {
+        pc._makingOffer = true;
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         socket.emit('signal', { room: roomName, data: { to: peerId, sdp: pc.localDescription, nickname: effectiveNickname } });
       } catch (err) {
         console.warn('Errore createOffer', err?.message);
+      } finally {
+        pc._makingOffer = false;
       }
     };
 
@@ -680,7 +714,10 @@ export default function SingleMatchRoom({ user }) {
       if (data?.role) {
         setCamFeeds(prev => ({
           ...prev,
-          remotes: { ...(prev.remotes?.[from] || {}), role: data.role }
+          remotes: {
+            ...(prev.remotes || {}),
+            [from]: { ...(prev.remotes?.[from] || {}), role: data.role }
+          }
         }));
       }
       let pc = peers[from];
@@ -692,11 +729,15 @@ export default function SingleMatchRoom({ user }) {
       }
       if (data?.sdp) {
         try {
+          const isOffer = data.sdp.type === 'offer';
           if (data.sdp.type === 'answer' && pc.signalingState !== 'have-local-offer') {
             return;
           }
-          if (data.sdp.type === 'offer' && pc.signalingState !== 'stable') {
-            if (!shouldOffer(from)) return;
+          const isPolite = !shouldOffer(from);
+          const offerCollision = isOffer && (pc._makingOffer || pc.signalingState !== 'stable');
+          pc._ignoreOffer = !isPolite && offerCollision;
+          if (pc._ignoreOffer) return;
+          if (offerCollision) {
             try { await pc.setLocalDescription({ type: 'rollback' }); } catch { /* ignore */ }
           }
           await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
@@ -710,7 +751,7 @@ export default function SingleMatchRoom({ user }) {
             }
             pendingCandidatesRef.current[from] = [];
           }
-          if (data.sdp.type === 'offer') {
+          if (isOffer) {
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             socket.emit('signal', { room: roomName, data: { to: from, sdp: pc.localDescription, nickname: effectiveNickname } });
@@ -721,6 +762,7 @@ export default function SingleMatchRoom({ user }) {
       }
       if (data?.candidate) {
         try {
+          if (pc._ignoreOffer) return;
           if (!pc.remoteDescription) {
             pendingCandidatesRef.current[from] = [...(pendingCandidatesRef.current[from] || []), data.candidate];
             return;
@@ -793,6 +835,7 @@ export default function SingleMatchRoom({ user }) {
       setMatchEnded(false);
       setWinner('');
       setScores(scores);
+      setTurnBuffer(null);
       turnAccumRef.current = {};
       if (!resume) {
         setTurnHistory([]);
@@ -897,6 +940,9 @@ export default function SingleMatchRoom({ user }) {
       if (payload?.scores) setScores(payload.scores);
       if (payload?.playerRoles) applyPlayerRoles(payload.playerRoles, payload.players || []);
       else if (payload?.players) setPlayers(payload.players);
+      if (Object.prototype.hasOwnProperty.call(payload || {}, 'turnBuffer')) {
+        setTurnBuffer(payload.turnBuffer || null);
+      }
       if (typeof payload?.currentTurn === 'number') {
         setCurrentTurn(payload.currentTurn);
         currentTurnRef.current = payload.currentTurn;
@@ -912,7 +958,7 @@ export default function SingleMatchRoom({ user }) {
       if (payload?.settings?.gameType) setGameType(payload.settings.gameType);
       if (payload?.settings?.bestOf) setBestOf(payload.settings.bestOf);
     });
-    socket.on('state', ({ settings, matchStarted: started, matchEnded: ended, winner: w, scores: s, legs: l, currentTurn: t, players: p, playerRoles: roles, maxPlayers: m, startRule: sr, startWinner: sw, drawState: ds }) => {
+    socket.on('state', ({ settings, matchStarted: started, matchEnded: ended, winner: w, scores: s, legs: l, currentTurn: t, players: p, playerRoles: roles, maxPlayers: m, startRule: sr, startWinner: sw, drawState: ds, turnBuffer: tb }) => {
       if (settings?.gameType) setGameType(settings.gameType);
       if (settings?.bestOf) setBestOf(Number(settings.bestOf));
       if (settings?.finishRule) setFinishRule(settings.finishRule);
@@ -928,6 +974,7 @@ export default function SingleMatchRoom({ user }) {
       if (roles) applyPlayerRoles(roles, p || []);
       else if (p) setPlayers(p);
       if (ds) setDrawState(ds);
+      setTurnBuffer(tb || null);
       if (started) {
         setMatchStarted(true);
         setScores(s || {});
@@ -1046,17 +1093,49 @@ export default function SingleMatchRoom({ user }) {
       : 'bg-white rounded shadow p-4';
     const borderCls = isDark ? 'border-amber-500' : 'border-gray-800';
     const badgeCls = isDark ? 'bg-black/70 text-amber-100' : 'bg-black/70 text-white';
+    const toggleClass = (isOn) => {
+      if (isDark) {
+        return isOn
+          ? 'bg-emerald-400/90 text-slate-900 border-emerald-300'
+          : 'bg-slate-800 text-slate-200 border-slate-700';
+      }
+      return isOn
+        ? 'bg-emerald-600 text-white border-emerald-700'
+        : 'bg-gray-200 text-gray-700 border-gray-300';
+    };
     return (
       <div className={wrapCls}>
         <div className="flex items-center justify-between mb-2">
           <h3 className="font-semibold">Inquadratura turno</h3>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAudioEnabled(prev => {
+                const next = !prev;
+                if (next && !localStream && !isLocal) startLocalMedia();
+                return next;
+              })}
+              className={`text-[11px] px-2 py-1 rounded border ${toggleClass(audioEnabled)}`}
+              aria-pressed={audioEnabled}
+            >
+              {audioEnabled ? 'Microfono ON' : 'Microfono OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudioOutputEnabled(prev => !prev)}
+              className={`text-[11px] px-2 py-1 rounded border ${toggleClass(audioOutputEnabled)}`}
+              aria-pressed={audioOutputEnabled}
+            >
+              {audioOutputEnabled ? 'Audio ON' : 'Audio OFF'}
+            </button>
+          </div>
         </div>
         <div className={`relative rounded-lg overflow-hidden border-4 ${borderCls} shadow-lg bg-black`} style={{ aspectRatio: '4 / 3' }}>
           <video
             ref={mainVideoRef}
             autoPlay
             playsInline
-            muted={players[currentTurn] === effectiveNickname}
+            muted={!audioOutputEnabled || players[currentTurn] === effectiveNickname}
             className="w-full h-full object-contain"
           />
           <div className={`${badgeCls} absolute bottom-0 left-0 right-0 px-3 py-2 text-sm flex items-center justify-between`}>
@@ -1076,7 +1155,7 @@ export default function SingleMatchRoom({ user }) {
                   ref={overlayVideoRef}
                   autoPlay
                   playsInline
-                  muted={overlayNick === effectiveNickname}
+                  muted={!audioOutputEnabled || overlayNick === effectiveNickname}
                   className="w-full h-full object-contain bg-black"
                 />
               ) : (
@@ -1249,7 +1328,7 @@ export default function SingleMatchRoom({ user }) {
           </select>
         </div>
           {layoutStyle === 'beta01' || layoutStyle === 'dartscore' ? (
-        <LayoutBeta00
+          <LayoutBeta00
           roomName={roomName}
           players={players}
           scores={scores}
@@ -1268,6 +1347,7 @@ export default function SingleMatchRoom({ user }) {
               targetLegs={Math.ceil(bestOf / 2)}
               legLocked={!!legMessage && !matchEnded}
               turnHistory={turnHistory}
+          turnBuffer={turnBuffer}
           startScore={startScoreValue}
           layoutVariant={layoutStyle}
           videoSlot={renderVideoPanel(layoutStyle === 'dartscore' ? 'dark' : 'light')}
@@ -1301,6 +1381,7 @@ export default function SingleMatchRoom({ user }) {
                 targetLegs={Math.ceil(bestOf / 2)}
                 legLocked={!!legMessage && !matchEnded}
                 turnHistory={turnHistory}
+                turnBuffer={turnBuffer}
                 startScore={startScoreValue}
                 layoutVariant={layoutStyle}
                 gameType={gameType}
@@ -1390,8 +1471,8 @@ export default function SingleMatchRoom({ user }) {
           <span className="font-semibold">Al meglio di:</span> {bestOf} &nbsp;|&nbsp;
           <span className="font-semibold">Max Giocatori:</span> {maxPlayers} &nbsp;|&nbsp;
           <span className="font-semibold">Modalità:</span> {playMode === 'local' ? 'Locale' : 'Online'} &nbsp;|&nbsp;
-          <span className="font-semibold">Chiusura:</span> {finishRule === 'double-out' ? 'Double Out' : 'Single Out'} &nbsp;|&nbsp;
-          <span className="font-semibold">Inizio:</span> {inRule === 'double-in' ? 'Double In' : 'Any In'} &nbsp;|&nbsp;
+          <span className="font-semibold">Chiusura:</span> {formatFinishRuleLabel(finishRule)} &nbsp;|&nbsp;
+          <span className="font-semibold">Inizio:</span> {formatInRuleLabel(inRule)} &nbsp;|&nbsp;
           <span className="font-semibold">Chi inizia:</span> {{
             'random': 'Random',
             'bull-off': 'Bull-off/Bull-up',
@@ -1709,6 +1790,7 @@ function LayoutBeta00({
   targetLegs,
   legLocked,
   turnHistory = [],
+  turnBuffer = null,
   startScore,
   layoutVariant = 'beta00',
   videoSlot = null,
@@ -1723,8 +1805,8 @@ function LayoutBeta00({
     (checkoutTable.three_dart_finishes || []).forEach(item => map.set(item.score, item.checkout));
     return map;
   }, []);
-  const inRuleLabel = inRule === 'double-in' ? 'Double In' : 'Any In';
-  const finishRuleLabel = finishRule === 'double-out' ? 'Double Out' : 'Single Out';
+  const inRuleLabel = formatInRuleLabel(inRule);
+  const finishRuleLabel = formatFinishRuleLabel(finishRule);
   const [localScores, setLocalScores] = useState(scores);
   const [inputs, setInputs] = useState({});
   const [turnThrows, setTurnThrows] = useState({});
@@ -1825,14 +1907,20 @@ function LayoutBeta00({
     currentTurnRef.current = typeof currentTurn === 'number' ? currentTurn : 0;
   }, [currentTurn]);
 
-  // Quando cambia il turno, pulisci eventuali lanci pendenti per il nuovo giocatore
+  // Quando cambia il turno, resetta i lanci salvo buffer server (refresh in corso turno)
   useEffect(() => {
     const player = players[turnIdx];
     if (!player) return;
-    setTurnThrows(prev => ({ ...prev, [player]: [] }));
+    const bufferForPlayer = turnBuffer?.player === player && Array.isArray(turnBuffer?.throws)
+      ? turnBuffer.throws
+      : null;
+    setTurnThrows(prev => ({ ...prev, [player]: bufferForPlayer || [] }));
+    if (bufferForPlayer && bufferForPlayer.length > 0) {
+      setLastThrows(prev => ({ ...prev, [player]: bufferForPlayer }));
+    }
     turnAccumRef.current[player] = turnAccumRef.current[player] || 0;
     currentTurnRef.current = turnIdx;
-  }, [turnIdx, players]);
+  }, [turnIdx, players, turnBuffer]);
 
   useEffect(() => {
     if (scoreError) setMessage(scoreError);

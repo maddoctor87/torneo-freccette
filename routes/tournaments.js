@@ -2,6 +2,12 @@ import express from 'express';
 import crypto from 'crypto';
 import authenticateToken from '../middlewares/authenticateToken.js';
 import db from '../database.js';
+import {
+  DEFAULT_GAME_TYPE,
+  resolveFinishRule,
+  resolveInRule,
+  resolvePlayMode
+} from '../lib/gameRules.js';
 
 const router = express.Router();
 const SIGNALING_URL = (process.env.SIGNALING_URL || process.env.VITE_SIGNALING_URL || 'http://localhost:4000').replace(/\/$/, '');
@@ -198,10 +204,10 @@ const saveMatchResults = (tournamentId, payload) => (
 );
 
 const resolveTournamentRules = (tournament) => {
-  const gameType = tournament?.variant || '501';
-  const finishRule = tournament?.finish_rule || 'single-out';
-  const inRule = tournament?.in_rule || (parseInt(gameType, 10) === 301 ? 'double-in' : 'any-in');
-  const playMode = tournament?.play_mode === 'local' ? 'local' : 'online';
+  const gameType = tournament?.variant || DEFAULT_GAME_TYPE;
+  const finishRule = resolveFinishRule(tournament?.finish_rule);
+  const inRule = resolveInRule(gameType, tournament?.in_rule);
+  const playMode = resolvePlayMode(tournament?.play_mode);
   return { gameType, finishRule, inRule, playMode };
 };
 
@@ -247,10 +253,10 @@ router.post('/create-tournament', authenticateToken, (req, res) => {
   if (!name || !gameMode || !bestOf) return res.status(400).json({ error: 'Dati mancanti.' });
   if (bestOf % 2 === 0) return res.status(400).json({ error: 'bestOf deve essere dispari.' });
   const organizerNickname = req.user.nickname;
-  const gameType = variant || '501';
-  const resolvedFinishRule = finishRule || 'single-out';
-  const resolvedInRule = inRule || (parseInt(gameType, 10) === 301 ? 'double-in' : 'any-in');
-  const resolvedPlayMode = playMode === 'local' ? 'local' : 'online';
+  const gameType = variant || DEFAULT_GAME_TYPE;
+  const resolvedFinishRule = resolveFinishRule(finishRule);
+  const resolvedInRule = resolveInRule(gameType, inRule);
+  const resolvedPlayMode = resolvePlayMode(playMode);
   const query = `
     INSERT INTO tournaments (name, start_time, game_mode, variant, best_of, finish_rule, in_rule, play_mode, organizer, published)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)

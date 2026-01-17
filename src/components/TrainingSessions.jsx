@@ -11,13 +11,89 @@ const STATUS_LABELS = {
   abandoned: 'Abbandonata'
 };
 
+const FALLBACK_HELP_ITEMS = [
+  {
+    title: 'Giro orologio (avanzamento S/D/T)',
+    description: '1-20 + S-Bull + D-Bull. 3 frecce per numero: S +1, D +2, T +3. Chiudi con D-Bull.',
+    status: 'available'
+  },
+  {
+    title: 'Giro orologio (Hit/Miss)',
+    description: 'Hit vale 1, Miss vale 0. Varianti: 1 o 3 frecce per numero, singoli/doppi/tripli.',
+    status: 'available'
+  },
+  {
+    title: 'Score (5 visite da 3 frecce)',
+    description: 'Segna Miss/S/D/T su Bull, 20, 19, 18 e 20-19-18.',
+    status: 'available'
+  },
+  {
+    title: 'Checkout (max 2 frecce)',
+    description: '5 tentativi su 50, 40, 36, 32. Segna tentativi e riuscite.',
+    status: 'available'
+  },
+  {
+    title: '121 in 6 frecce',
+    description: '5 tentativi. Limite rigido: chiusura in max 6 frecce.',
+    status: 'available'
+  },
+  {
+    title: 'Target volume',
+    description: '100 frecce su 19/20 o bull (bull solo S/D).',
+    status: 'available'
+  },
+  {
+    title: '9 frecce al 20 singolo',
+    description: 'Solo singolo conta. Doppio/triplo valgono 0.',
+    status: 'available'
+  },
+  {
+    title: '50 frecce al bull',
+    description: '50 frecce sul bull, segna Miss/S/D.',
+    status: 'available'
+  },
+  {
+    title: 'Cricket: 3 frecce per numero',
+    description: '20-19-18-17-16-15-Bull, segna Miss/S/D/T per ogni numero.',
+    status: 'available'
+  },
+  {
+    title: 'Chiusure da tabella (2/3 frecce)',
+    description: 'Esercizio da 40 in su usando la tabella chiusure.',
+    status: 'available'
+  },
+  {
+    title: '50-out / 101-out',
+    description: '10 tentativi per chiudere in double-out con 3 frecce.',
+    status: 'available'
+  },
+  {
+    title: '6 numeri per 50 round',
+    description: 'Da implementare: media punti/freccia.',
+    status: 'todo'
+  },
+  {
+    title: '3 numeri per round',
+    description: 'Da implementare: 1 freccia per numero, 50 round.',
+    status: 'todo'
+  },
+  {
+    title: 'Cricket vs avversario finto',
+    description: 'Da implementare.',
+    status: 'todo'
+  }
+];
+
 function TrainingSessions({ user }) {
   const [routines, setRoutines] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loadingRoutines, setLoadingRoutines] = useState(true);
   const [loadingSessions, setLoadingSessions] = useState(true);
+  const [loadingHelp, setLoadingHelp] = useState(true);
   const [error, setError] = useState('');
   const [creatingId, setCreatingId] = useState(null);
+  const [showHelp, setShowHelp] = useState(false);
+  const [helpItems, setHelpItems] = useState([]);
 
   const sortedSessions = useMemo(() => (
     [...sessions].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
@@ -57,6 +133,23 @@ function TrainingSessions({ user }) {
     loadSessions();
   }, []);
 
+  useEffect(() => {
+    const loadHelp = async () => {
+      setLoadingHelp(true);
+      try {
+        const res = await fetchWithAuth(`${API_ROOT}/training/games`);
+        if (!res?.ok) throw new Error('Errore nel caricamento dei giochi.');
+        const data = await res.json();
+        setHelpItems(Array.isArray(data) ? data : []);
+      } catch {
+        setHelpItems(FALLBACK_HELP_ITEMS);
+      } finally {
+        setLoadingHelp(false);
+      }
+    };
+    loadHelp();
+  }, []);
+
   const handleCreateSession = async (routineId) => {
     if (!routineId) return;
     setCreatingId(routineId);
@@ -85,11 +178,48 @@ function TrainingSessions({ user }) {
   return (
     <div className="container mx-auto px-4 py-6 flex flex-col gap-6">
       <div className="bg-white rounded-xl shadow p-6">
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">Sessione allenamento</h1>
-        <p className="text-gray-600">Seleziona una routine per iniziare un nuovo allenamento.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 mb-1">Sessione allenamento</h1>
+            <p className="text-gray-600">Seleziona una routine per iniziare un nuovo allenamento.</p>
+          </div>
+          <button
+            type="button"
+            className="text-sm px-3 py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+            onClick={() => setShowHelp((prev) => !prev)}
+          >
+            {showHelp ? 'Chiudi help' : 'Help'}
+          </button>
+        </div>
         {error && (
           <div className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
             {error}
+          </div>
+        )}
+        {showHelp && (
+          <div className="mt-4 border rounded-lg bg-gray-50 p-4 text-sm text-gray-700 space-y-3">
+            <div className="font-semibold text-gray-800">Allenamenti singoli (combinabili)</div>
+            {loadingHelp ? (
+              <div className="text-xs text-gray-500">Caricamento elenco...</div>
+            ) : (
+              <ul className="list-disc pl-5 space-y-1">
+                {(helpItems.length ? helpItems : FALLBACK_HELP_ITEMS).map((item) => (
+                  <li key={item.id || item.title}>
+                    <span className="font-semibold text-gray-800">
+                      {item.title || item.name}
+                      {item.status === 'todo' ? ' (TODO)' : ''}
+                      :
+                    </span>{' '}
+                    {item.description}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="font-semibold text-gray-800">Sessione</div>
+            <p>
+              Una sessione e la combinazione di piu giochi definita dalla routine scelta.
+              Scegli la routine, inserisci i risultati e salva la sessione.
+            </p>
           </div>
         )}
       </div>

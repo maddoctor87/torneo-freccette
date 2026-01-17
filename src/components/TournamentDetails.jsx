@@ -3,6 +3,12 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+import {
+  DEFAULT_GAME_TYPE,
+  resolveFinishRule,
+  resolveInRule,
+  resolvePlayMode
+} from '../../lib/gameRules.js';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
@@ -397,10 +403,10 @@ function TournamentDetails({ user }) {
     if (user.nickname === match.player1) role = 'player1';
     else if (user.nickname === match.player2) role = 'player2';
     else if (user.nickname === tournament.arbitro || user.nickname === tournament.organizer) role = 'arbitro';
-    const gameType = tournament.variant || '501';
-    const finishRule = tournament.finish_rule || 'single-out';
-    const inRule = tournament.in_rule || (parseInt(gameType, 10) === 301 ? 'double-in' : 'any-in');
-    const playMode = tournament.play_mode === 'local' ? 'local' : 'online';
+    const gameType = tournament.variant || DEFAULT_GAME_TYPE;
+    const finishRule = resolveFinishRule(tournament.finish_rule);
+    const inRule = resolveInRule(gameType, tournament.in_rule);
+    const playMode = resolvePlayMode(tournament.play_mode);
     const title = `${tournament.name} • R${roundIndex + 1}M${matchIndex + 1}`;
     const query = new URLSearchParams({
       role,

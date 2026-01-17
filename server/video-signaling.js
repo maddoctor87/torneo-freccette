@@ -7,6 +7,14 @@ import { Server } from 'socket.io';
 import sqlite3 from 'sqlite3';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/jwt.js';
+import {
+  DEFAULT_GAME_TYPE,
+  DEFAULT_START_RULE,
+  getStartScore,
+  resolveFinishRule,
+  resolveInRule,
+  resolveStartRule
+} from '../lib/gameRules.js';
 
 // Percorsi certificati Let's Encrypt (configurabili via env)
 const keyPath = process.env.SSL_KEY_PATH || '/etc/letsencrypt/live/mad-dev.ddns.net/privkey.pem';
@@ -193,14 +201,6 @@ function computeStatus(state) {
   return 'postata_avviabile';
 }
 
-function getInRule(state) {
-  const explicit = state?.settings?.inRule;
-  if (explicit) return explicit;
-  const parsed = parseInt(state?.settings?.gameType, 10);
-  if (parsed === 301) return 'double-in';
-  return 'any-in';
-}
-
 function isDoubleThrow(throwObj, scoredVal) {
   const multiplier = Number(throwObj?.multiplier);
   const val = Number(scoredVal);
@@ -210,7 +210,7 @@ function isDoubleThrow(throwObj, scoredVal) {
 }
 
 function ensureInState(state) {
-  const inRule = getInRule(state);
+  const inRule = resolveInRule(state?.settings?.gameType, state?.settings?.inRule);
   const players = state?.players || [];
   const defaultOpen = inRule !== 'double-in' || !!state?.matchStarted;
   if (!state.inState || typeof state.inState !== 'object') {
@@ -460,6 +460,12 @@ function persistRoomState(room) {
   };
   delete payload.turnBuffer;
   delete payload.turnStartTime;
+  const livePayload = {
+    ...payload,
+    turnBuffer: state.turnBuffer
+      ? { player: state.turnBuffer.player, throws: Array.isArray(state.turnBuffer.throws) ? state.turnBuffer.throws : [] }
+      : null
+  };
   const playersCount = state.players?.length || 0;
   const status = computeStatus(state);
   ensureAvFile(room);
@@ -469,7 +475,7 @@ function persistRoomState(room) {
   );
   // Invia payload completo ai client per UI alternative
   if (ioGlobal) {
-    ioGlobal.to(room).emit('state-full', mapRowLike(payload));
+    ioGlobal.to(room).emit('state-full', mapRowLike(livePayload));
   }
 }
 
@@ -542,17 +548,10 @@ app.get('/leaderboard', (req, res) => {
   });
 });
 
-function getStartScore(roomState) {
-  const gt = roomState?.settings?.gameType;
-  const parsed = parseInt(gt, 10);
-  if (Number.isFinite(parsed)) return parsed;
-  return 501;
-}
-
 function pickStartingIndex(roomState) {
   const players = roomState.players || [];
   if (players.length === 0) return 0;
-  const startRule = roomState.settings?.startRule || 'random';
+  const startRule = resolveStartRule(roomState.settings?.startRule);
   const explicit = roomState.settings?.startWinner;
   if (explicit && players.includes(explicit)) {
     return players.indexOf(explicit);
@@ -646,12 +645,16 @@ app.post('/tournament-matches', (req, res) => {
   roomState.matchEnded = false;
   roomState.winner = null;
 
+  const resolvedGameType = settings.gameType || roomState.settings?.gameType || DEFAULT_GAME_TYPE;
+  const resolvedFinishRule = resolveFinishRule(settings.finishRule || roomState.settings?.finishRule);
+  const resolvedStartRule = resolveStartRule(settings.startRule || roomState.settings?.startRule);
+  const resolvedInRule = resolveInRule(resolvedGameType, settings.inRule || roomState.settings?.inRule);
   const nextSettings = {
-    gameType: settings.gameType || roomState.settings?.gameType || '501',
+    gameType: resolvedGameType,
     bestOf: Number(settings.bestOf ?? roomState.settings?.bestOf ?? 3),
-    finishRule: settings.finishRule || roomState.settings?.finishRule || 'single-out',
-    inRule: settings.inRule || roomState.settings?.inRule || null,
-    startRule: settings.startRule || roomState.settings?.startRule || 'random',
+    finishRule: resolvedFinishRule,
+    inRule: resolvedInRule,
+    startRule: resolvedStartRule,
     startWinner: settings.startWinner ?? roomState.settings?.startWinner ?? null,
     maxPlayers: 2,
     players,
@@ -660,7 +663,7 @@ app.post('/tournament-matches', (req, res) => {
   roomState.settings = nextSettings;
   roomState.playMode = nextSettings.playMode === 'local' ? 'local' : 'online';
   if (!roomState.settings.inRule) {
-    roomState.settings.inRule = getInRule(roomState);
+    roomState.settings.inRule = resolveInRule(roomState.settings?.gameType, roomState.settings?.inRule);
   }
 
   ensureInState(roomState);
@@ -967,10 +970,14 @@ io.on('connection', (socket) => {
     if (settings?.playMode) {
       rooms[room].playMode = settings.playMode === 'local' ? 'local' : 'online';
     }
-    if (!rooms[room].settings.startRule) rooms[room].settings.startRule = 'random';
+    if (!rooms[room].settings.startRule) rooms[room].settings.startRule = DEFAULT_START_RULE;
     if (typeof rooms[room].settings.startWinner === 'undefined') rooms[room].settings.startWinner = null;
-    if (!rooms[room].settings.finishRule) rooms[room].settings.finishRule = 'single-out';
-    if (!rooms[room].settings.inRule) rooms[room].settings.inRule = getInRule(rooms[room]);
+    if (!rooms[room].settings.finishRule) {
+      rooms[room].settings.finishRule = resolveFinishRule(rooms[room].settings.finishRule);
+    }
+    if (!rooms[room].settings.inRule) {
+      rooms[room].settings.inRule = resolveInRule(rooms[room].settings?.gameType, rooms[room].settings?.inRule);
+    }
     rooms[room].maxPlayers = settings.maxPlayers || 2;
     if (settings?.playMode === 'local') {
       if (Array.isArray(settings.players) && settings.players.length > 0) {
@@ -1002,14 +1009,14 @@ io.on('connection', (socket) => {
       rooms[room].winner = null;
       rooms[room].settings = rooms[room].settings || {};
       if (!rooms[room].settings.finishRule) {
-        rooms[room].settings.finishRule = 'single-out';
+        rooms[room].settings.finishRule = resolveFinishRule(rooms[room].settings.finishRule);
       }
       if (!rooms[room].settings.inRule) {
-        rooms[room].settings.inRule = getInRule(rooms[room]);
+        rooms[room].settings.inRule = resolveInRule(rooms[room].settings?.gameType, rooms[room].settings?.inRule);
       }
       // Inizializza punteggi (esempio: 501 per ogni player)
       rooms[room].scores = {};
-      const startScore = getStartScore(rooms[room]);
+      const startScore = getStartScore(rooms[room]?.settings?.gameType);
       rooms[room].players.forEach(p => rooms[room].scores[p] = startScore);
       if (!rooms[room].legs) rooms[room].legs = {};
       rooms[room].players.forEach(p => { if (typeof rooms[room].legs[p] !== 'number') rooms[room].legs[p] = 0; });
@@ -1021,7 +1028,7 @@ io.on('connection', (socket) => {
       rooms[room].matchStartTime = now;
       rooms[room].legStartTime = now;
       rooms[room].turnStartTime = now;
-      const inRule = getInRule(rooms[room]);
+      const inRule = resolveInRule(rooms[room]?.settings?.gameType, rooms[room]?.settings?.inRule);
       rooms[room].inState = {};
       rooms[room].players.forEach(p => { rooms[room].inState[p] = inRule !== 'double-in'; });
       const starter = rooms[room].players[starterIdx] || null;
@@ -1050,7 +1057,7 @@ io.on('connection', (socket) => {
         scores: rooms[room].scores,
         currentTurn: rooms[room].currentTurn,
         legs: rooms[room].legs,
-        startRule: rooms[room].settings?.startRule || 'random',
+        startRule: resolveStartRule(rooms[room].settings?.startRule),
         startWinner: rooms[room].settings?.startWinner || null,
         currentStarter: rooms[room].players[starterIdx] || null,
         resume: false
@@ -1087,10 +1094,10 @@ io.on('connection', (socket) => {
     const previous = roomState.scores?.[player];
     if (typeof previous !== 'number') return;
 
-    const finishRule = roomState.settings?.finishRule || 'single-out';
-    const inRule = getInRule(roomState);
+    const finishRule = resolveFinishRule(roomState.settings?.finishRule);
+    const inRule = resolveInRule(roomState.settings?.gameType, roomState.settings?.inRule);
     const targetLegs = Math.ceil((roomState.settings?.bestOf || 1) / 2);
-    const startScore = getStartScore(roomState);
+    const startScore = getStartScore(roomState.settings?.gameType);
 
     const isDouble = isDoubleThrow(throwObj, rawScore);
     let effectiveScore = rawScore;
@@ -1231,7 +1238,7 @@ io.on('connection', (socket) => {
         : 0;
       roomState.currentLegStartIndex = nextStarterIdx;
       roomState.currentTurn = nextStarterIdx;
-      const inRule = getInRule(roomState);
+      const inRule = resolveInRule(roomState.settings?.gameType, roomState.settings?.inRule);
       roomState.inState = {};
       roomState.players.forEach(p => { roomState.inState[p] = inRule !== 'double-in'; });
       if (roomState.log) {
@@ -1292,7 +1299,7 @@ io.on('connection', (socket) => {
     if (Number.isFinite(lastScore)) {
       state.scores[currentPlayer] = (state.scores[currentPlayer] || 0) + lastScore;
     }
-    const inRule = getInRule(state);
+    const inRule = resolveInRule(state.settings?.gameType, state.settings?.inRule);
     if (inRule === 'double-in' && !buffer.openedAtStart) {
       const stillOpened = buffer.throws.some(t => {
         const scoreVal = Number(t?.score ?? 0);
@@ -1374,7 +1381,7 @@ io.on('connection', (socket) => {
     }
     const scored = Number(lastTurn.scored) || 0;
     const remaining = Number.isFinite(Number(lastTurn.remaining)) ? Number(lastTurn.remaining) : null;
-    const startScore = getStartScore(state);
+    const startScore = getStartScore(state.settings?.gameType);
     const previousScore = remaining === null ? startScore : Math.min(remaining + scored, startScore);
     state.scores = state.scores || {};
     state.scores[lastTurn.player] = previousScore;
@@ -1404,7 +1411,7 @@ socket.on('signal', ({ room, data }) => {
   socket.on('start-draw', ({ room, mode }) => {
     if (!rooms[room]) return;
     rooms[room].drawState = {
-      mode: mode || rooms[room].settings?.startRule || 'random',
+      mode: resolveStartRule(mode || rooms[room].settings?.startRule),
       entries: {},
       rollResults: {},
       winnerCandidate: null
@@ -1452,7 +1459,7 @@ socket.on('signal', ({ room, data }) => {
         winner: state.winner || null,
         scores: state.scores || {},
         legs: state.legs || {},
-        startRule: state.settings?.startRule || 'random',
+        startRule: resolveStartRule(state.settings?.startRule),
         startWinner: state.settings?.startWinner || null,
         currentStarter: typeof state.currentLegStartIndex === 'number' ? (state.players?.[state.currentLegStartIndex] || null) : null,
         currentTurn: state.currentTurn || 0,
@@ -1460,7 +1467,10 @@ socket.on('signal', ({ room, data }) => {
         playerRoles: state.playerRoles || {},
         maxPlayers: state.maxPlayers || 2,
         creator: state.creator,
-        drawState: state.drawState || null
+        drawState: state.drawState || null,
+        turnBuffer: state.turnBuffer
+          ? { player: state.turnBuffer.player, throws: Array.isArray(state.turnBuffer.throws) ? state.turnBuffer.throws : [] }
+          : null
       });
     }
   });

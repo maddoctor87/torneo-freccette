@@ -1,18 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { v4 as uuidv4 } from "uuid";
+import {
+  DEFAULT_FINISH_RULE,
+  DEFAULT_GAME_TYPE,
+  DEFAULT_IN_RULE,
+  DEFAULT_PLAY_MODE,
+  DEFAULT_START_RULE,
+  getDefaultInRule
+} from "../../lib/gameRules.js";
 
 export default function SingleMatchCreate({ user }) {
   const navigate = useNavigate();
   const nickname = user?.nickname || "player1";
-  const [gameType, setGameType] = useState("501");
+  const [gameType, setGameType] = useState(DEFAULT_GAME_TYPE);
   const [bestOf, setBestOf] = useState(3);
   const [maxPlayers, setMaxPlayers] = useState(2);
-  const [finishRule, setFinishRule] = useState("single-out");
-  const [inRule, setInRule] = useState("any-in");
-  const [startRule, setStartRule] = useState("random");
+  const [finishRule, setFinishRule] = useState(DEFAULT_FINISH_RULE);
+  const [inRule, setInRule] = useState(DEFAULT_IN_RULE);
+  const [startRule, setStartRule] = useState(DEFAULT_START_RULE);
   const [title, setTitle] = useState(`Match di ${nickname}`);
-  const [playMode, setPlayMode] = useState("online");
+  const [playMode, setPlayMode] = useState(DEFAULT_PLAY_MODE);
   const [player1Name, setPlayer1Name] = useState(user?.nickname || "Guest1");
   const [player2Name, setPlayer2Name] = useState("Guest2");
   const inRuleTouchedRef = useRef(false);
@@ -32,8 +40,7 @@ export default function SingleMatchCreate({ user }) {
 
   useEffect(() => {
     if (inRuleTouchedRef.current) return;
-    const nextInRule = Number(gameType) === 301 ? "double-in" : "any-in";
-    setInRule(nextInRule);
+    setInRule(getDefaultInRule(gameType));
   }, [gameType]);
 
   const handleSubmit = (e) => {

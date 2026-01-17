@@ -43,8 +43,355 @@ const resolveActiveIndex = (existing, targets) => {
   return 0;
 };
 
+const POWER33_SHOT_MAP = {
+  S: 1,
+  D: 2,
+  T: 3,
+  SB: 2,
+  DB: 5,
+  M: 0
+};
+const POWER33_CODE_REGEX = /^(S|D|T)(\d{1,2})(I|O)?$/;
+const POWER33_FORCE_MAP = {
+  '5I': [19],
+  '5O': [19],
+  '20I': [19, 18],
+  '20O': [19],
+  '1I': [17],
+  '1O': [19],
+  '17I': [18],
+  '17O': [20],
+  '3I': [20],
+  '3O': [18],
+  '19I': [20],
+  '19O': [18, 20],
+  '7I': [20],
+  '7O': [19, 20]
+};
+
+const isShotEmpty = (shot) => shot === '' || shot === null || shot === undefined;
+
+const parsePower33Shot = (shot) => {
+  if (isShotEmpty(shot)) return null;
+  if (typeof shot === 'number') {
+    return Number.isFinite(shot) ? { kind: null, sector: null, ring: null, value: shot } : null;
+  }
+  if (typeof shot === 'string') {
+    const trimmed = shot.trim().toUpperCase();
+    if (!trimmed) return null;
+    if (POWER33_SHOT_MAP[trimmed] !== undefined) {
+      return { kind: trimmed, sector: null, ring: null, value: POWER33_SHOT_MAP[trimmed] };
+    }
+    const match = trimmed.match(POWER33_CODE_REGEX);
+    if (match) {
+      const sector = Number(match[2]);
+      if (Number.isFinite(sector)) {
+        const ring = match[3] || null;
+        return { kind: match[1], sector, ring, value: POWER33_SHOT_MAP[match[1]] || 0 };
+      }
+    }
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? { kind: null, sector: null, ring: null, value: num } : null;
+  }
+  return null;
+};
+
+const resolvePower33ShotValue = (shot, allowedSectors, forcedTargets, bullAllowed) => {
+  const parsed = parsePower33Shot(shot);
+  if (!parsed) return null;
+  if (parsed.kind === 'M') return 0;
+  if (parsed.kind === 'SB' || parsed.kind === 'DB') {
+    if (!bullAllowed) return 0;
+    return parsed.value;
+  }
+  if (parsed.kind === 'S' || parsed.kind === 'D' || parsed.kind === 'T') {
+    if (parsed.sector !== null && forcedTargets && forcedTargets.size && !forcedTargets.has(parsed.sector)) {
+      return 0;
+    }
+    if (parsed.sector !== null && allowedSectors && !allowedSectors.has(parsed.sector)) {
+      return 0;
+    }
+    return parsed.value ?? 0;
+  }
+  return parsed.value ?? null;
+};
+
+const formatPower33ShotLabel = (shot) => {
+  const parsed = parsePower33Shot(shot);
+  if (!parsed) return '';
+  if (parsed.kind === 'SB') return 'S-Bull';
+  if (parsed.kind === 'DB') return 'D-Bull';
+  if (parsed.kind === 'M') return 'Miss';
+  if ((parsed.kind === 'S' || parsed.kind === 'D' || parsed.kind === 'T') && parsed.sector != null) {
+    if (parsed.kind === 'S' && parsed.ring) {
+      return `${parsed.kind}${parsed.sector}${parsed.ring}`;
+    }
+    return `${parsed.kind}${parsed.sector}`;
+  }
+  if (parsed.kind) return parsed.kind;
+  return String(parsed.value ?? '');
+};
+
+const resolvePower33ForcedTargets = (shot, allowedSet) => {
+  const parsed = parsePower33Shot(shot);
+  if (!parsed || parsed.kind !== 'S' || parsed.sector == null || !parsed.ring) return null;
+  if (allowedSet && !allowedSet.has(parsed.sector)) return null;
+  const key = `${parsed.sector}${parsed.ring}`;
+  const targets = POWER33_FORCE_MAP[key];
+  if (!targets || targets.length === 0) return null;
+  return new Set(targets);
+};
+
+const DARTBOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const DARTBOARD_SEGMENT_ANGLE = 360 / DARTBOARD_ORDER.length;
+const DARTBOARD_HALF_ANGLE = DARTBOARD_SEGMENT_ANGLE / 2;
+const DARTBOARD_SIZE = 320;
+const DARTBOARD_CENTER = DARTBOARD_SIZE / 2;
+const R_DOUBLE_OUTER = 132;
+const R_DOUBLE_INNER = 118;
+const R_TRIPLE_OUTER = 92;
+const R_TRIPLE_INNER = 78;
+const R_SBULL = 20;
+const R_DBULL = 9;
+
+const polarToCartesian = (cx, cy, radius, angleInDegrees) => {
+  const angleInRadians = (angleInDegrees * Math.PI) / 180;
+  return {
+    x: cx + radius * Math.cos(angleInRadians),
+    y: cy + radius * Math.sin(angleInRadians)
+  };
+};
+
+const describeArcSegment = (cx, cy, innerRadius, outerRadius, startAngle, endAngle) => {
+  const outerStart = polarToCartesian(cx, cy, outerRadius, endAngle);
+  const outerEnd = polarToCartesian(cx, cy, outerRadius, startAngle);
+  const innerStart = polarToCartesian(cx, cy, innerRadius, startAngle);
+  const innerEnd = polarToCartesian(cx, cy, innerRadius, endAngle);
+  const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1;
+  return [
+    `M ${outerStart.x} ${outerStart.y}`,
+    `A ${outerRadius} ${outerRadius} 0 ${largeArcFlag} 0 ${outerEnd.x} ${outerEnd.y}`,
+    `L ${innerStart.x} ${innerStart.y}`,
+    `A ${innerRadius} ${innerRadius} 0 ${largeArcFlag} 1 ${innerEnd.x} ${innerEnd.y}`,
+    'Z'
+  ].join(' ');
+};
+
+const buildDartboardSegments = () => (
+  DARTBOARD_ORDER.flatMap((number, index) => {
+    const baseAngle = -90 + index * DARTBOARD_SEGMENT_ANGLE;
+    const startAngle = baseAngle - DARTBOARD_HALF_ANGLE;
+    const endAngle = baseAngle + DARTBOARD_HALF_ANGLE;
+    const isEven = index % 2 === 0;
+    const singleFill = isEven ? '#f5f5f5' : '#111827';
+    const accentFill = isEven ? '#dc2626' : '#16a34a';
+    return [
+      {
+        key: `${number}-double`,
+        code: `D${number}`,
+        fill: accentFill,
+        path: describeArcSegment(DARTBOARD_CENTER, DARTBOARD_CENTER, R_DOUBLE_INNER, R_DOUBLE_OUTER, startAngle, endAngle)
+      },
+      {
+        key: `${number}-outer-single`,
+        code: `S${number}O`,
+        fill: singleFill,
+        path: describeArcSegment(DARTBOARD_CENTER, DARTBOARD_CENTER, R_TRIPLE_OUTER, R_DOUBLE_INNER, startAngle, endAngle)
+      },
+      {
+        key: `${number}-triple`,
+        code: `T${number}`,
+        fill: accentFill,
+        path: describeArcSegment(DARTBOARD_CENTER, DARTBOARD_CENTER, R_TRIPLE_INNER, R_TRIPLE_OUTER, startAngle, endAngle)
+      },
+      {
+        key: `${number}-inner-single`,
+        code: `S${number}I`,
+        fill: singleFill,
+        path: describeArcSegment(DARTBOARD_CENTER, DARTBOARD_CENTER, R_SBULL, R_TRIPLE_INNER, startAngle, endAngle)
+      }
+    ];
+  })
+);
+
+const buildDartboardLabels = () => (
+  DARTBOARD_ORDER.map((number, index) => {
+    const angle = (-90 + index * DARTBOARD_SEGMENT_ANGLE) * (Math.PI / 180);
+    const radius = R_DOUBLE_OUTER + 12;
+    return {
+      number,
+      x: DARTBOARD_CENTER + Math.cos(angle) * radius,
+      y: DARTBOARD_CENTER + Math.sin(angle) * radius
+    };
+  })
+);
+
+const computePower33State = (entries, turns, dartsPerTurn, startScore, allowedSectorsList) => {
+  let allowedSectors = Array.isArray(allowedSectorsList)
+    ? new Set(allowedSectorsList.map((sector) => Number(sector)).filter((sector) => Number.isFinite(sector)))
+    : null;
+  if (allowedSectors && allowedSectors.size === 0) {
+    allowedSectors = null;
+  }
+  let runningScore = startScore;
+  let finished = false;
+  let previousShot = null;
+  let bullGate = null;
+  let bullUnlockedForTurn = false;
+  let stopProcessing = false;
+  let activeTurnAssigned = false;
+  const turnStates = [];
+  const sourceEntries = Array.isArray(entries) ? entries : [];
+  for (let idx = 0; idx < sourceEntries.length; idx += 1) {
+    const entry = sourceEntries[idx];
+    const normalizedShots = Array.isArray(entry?.shots) ? entry.shots.slice(0, dartsPerTurn) : [];
+    while (normalizedShots.length < dartsPerTurn) normalizedShots.push('');
+    let turnTotal = 0;
+    let thrown = 0;
+    let bust = false;
+    let bullBust = false;
+    const shotValues = normalizedShots.map(() => null);
+    if (!stopProcessing) {
+      bullUnlockedForTurn = false;
+      let turnHasEmpty = false;
+      for (const shot of normalizedShots) {
+        const forcedTargets = resolvePower33ForcedTargets(previousShot, allowedSectors);
+        const remainingBeforeShot = runningScore - turnTotal;
+        const bullAllowed = !bullGate
+          && (remainingBeforeShot === 5 || bullUnlockedForTurn)
+          && (!forcedTargets || remainingBeforeShot === 5);
+        const parsed = parsePower33Shot(shot);
+        if (!parsed) {
+          turnHasEmpty = true;
+          break;
+        }
+        const isBullShot = parsed.kind === 'SB' || parsed.kind === 'DB';
+        if (isBullShot && !bullAllowed) {
+          shotValues[thrown] = 0;
+          thrown += 1;
+          bullBust = true;
+          bust = true;
+          break;
+        }
+        const value = resolvePower33ShotValue(shot, allowedSectors, forcedTargets, bullAllowed);
+        if (value === null) {
+          turnHasEmpty = true;
+          break;
+        }
+        shotValues[thrown] = value;
+        if (parsed && (parsed.kind === 'D' || parsed.kind === 'T')) {
+          if (parsed.sector != null && (!allowedSectors || allowedSectors.has(parsed.sector))) {
+            bullUnlockedForTurn = true;
+          }
+        }
+        if (parsed.kind === 'D' && bullGate) {
+          if (bullGate.type === 'sector' && parsed.sector === bullGate.sector) {
+            bullGate = null;
+          } else if (bullGate.type === 'allowed') {
+            if (parsed.sector != null && (!allowedSectors || allowedSectors.has(parsed.sector))) {
+              bullGate = null;
+            }
+          }
+        }
+        if (parsed.kind === 'S' && parsed.sector != null) {
+          bullGate = { type: 'sector', sector: parsed.sector };
+        }
+        if (remainingBeforeShot === 5 && parsed.kind === 'SB' && bullAllowed) {
+          bullGate = { type: 'allowed' };
+        }
+        turnTotal += value;
+        thrown += 1;
+        if (!finished && runningScore - turnTotal < 0) {
+          bust = true;
+          break;
+        }
+        previousShot = shot;
+      }
+      if (!finished && !bust) {
+        runningScore -= turnTotal;
+        if (runningScore === 0) {
+          finished = true;
+        }
+      } else if (bullBust) {
+        runningScore = 5;
+      }
+      if (turnHasEmpty) {
+        stopProcessing = true;
+      }
+    }
+    const remainingSlots = Math.max(dartsPerTurn - thrown, 0);
+    let disableInputs = finished || bust || remainingSlots === 0;
+    if (!disableInputs) {
+      if (activeTurnAssigned) {
+        disableInputs = true;
+      } else {
+        activeTurnAssigned = true;
+      }
+    }
+    turnStates.push({
+      entry,
+      turn: entry?.turn ?? idx + 1,
+      normalizedShots,
+      turnTotal,
+      applied: (!finished && !bust) ? turnTotal : 0,
+      thrown,
+      bust,
+      bullBust,
+      remainingSlots,
+      disableInputs,
+      shotValues
+    });
+  }
+  const totalScore = startScore - runningScore;
+  const shotsUsed = turnStates.reduce((sum, state) => sum + state.thrown, 0);
+  const nextForcedTargets = resolvePower33ForcedTargets(previousShot, allowedSectors);
+  const activeTurnIndex = turnStates.findIndex((state) => !state.disableInputs);
+  const bullAvailable = activeTurnIndex === -1
+    ? false
+    : !bullGate
+      && (runningScore === 5 || bullUnlockedForTurn)
+      && (!nextForcedTargets || runningScore === 5);
+  return {
+    turnStates,
+    totalScore,
+    remaining: runningScore,
+    shotsUsed,
+    isComplete: runningScore === 0,
+    bullUnlocked: bullUnlockedForTurn,
+    bullGate,
+    bullAvailable,
+    nextForcedTargets
+  };
+};
+
+const buildPower33Entries = (existingEntries, turns, dartsPerTurn) => (
+  Array.from({ length: turns }, (_, idx) => {
+    const found = Array.isArray(existingEntries) ? existingEntries[idx] : {};
+    const shots = Array.isArray(found?.shots) ? [...found.shots] : [];
+    while (shots.length < dartsPerTurn) shots.push('');
+    return {
+      turn: idx + 1,
+      shots: shots.slice(0, dartsPerTurn)
+    };
+  })
+);
+
 const buildSectionData = (section, existing) => {
   const entries = Array.isArray(existing?.entries) ? existing.entries : [];
+  if (section.type === 'power-33') {
+    const turns = Number(section.turns) || 5;
+    const dartsPerTurn = Number(section.dartsPerTurn) || 3;
+    const allowedSectors = Array.isArray(section.allowedSectors) ? section.allowedSectors : [5, 20, 1, 18, 7, 19, 3, 17];
+    return {
+      id: section.id,
+      entries: buildPower33Entries(entries, turns, dartsPerTurn),
+      turns,
+      dartsPerTurn,
+      startScore: Number(section.startScore) || 33,
+      allowedSectors,
+      runs: Array.isArray(existing?.runs) ? existing.runs : []
+    };
+  }
   if (section.type === 'clock') {
     const dartsPerTarget = Number(section.dartsPerTarget) || 1;
     const targets = Array.isArray(section.targets) ? section.targets : [];
@@ -52,13 +399,6 @@ const buildSectionData = (section, existing) => {
       id: section.id,
       entries: (section.targets || []).map((target) => {
         const found = findEntry(entries, target) || {};
-        if (dartsPerTarget === 1) {
-          return {
-            target,
-            dartsUsed: found.dartsUsed ?? '',
-            targetType: section.targetType || null
-          };
-        }
         if (section.clockMode === 'advance') {
           return {
             target,
@@ -74,6 +414,13 @@ const buildSectionData = (section, existing) => {
           return {
             target,
             marks: marks.slice(0, dartsPerTarget),
+            targetType: section.targetType || null
+          };
+        }
+        if (dartsPerTarget === 1) {
+          return {
+            target,
+            dartsUsed: found.dartsUsed ?? '',
             targetType: section.targetType || null
           };
         }
@@ -96,13 +443,19 @@ const buildSectionData = (section, existing) => {
       entries: (section.targets || []).map((target) => {
         const key = target?.id ?? target?.label ?? target;
         const found = findEntry(entries, key) || {};
+        const allowedMarks = Array.isArray(target?.allowedMarks)
+          ? target.allowedMarks
+          : Array.isArray(section.allowedMarks)
+            ? section.allowedMarks
+            : null;
         return {
           target: key,
           label: target?.label ?? String(key),
           misses: found.misses ?? '',
           singles: found.singles ?? '',
           doubles: found.doubles ?? '',
-          triples: found.triples ?? ''
+          triples: found.triples ?? '',
+          allowedMarks
         };
       })
     };
@@ -111,6 +464,11 @@ const buildSectionData = (section, existing) => {
   if (section.type === 'target-volume') {
     const key = section.target ?? section.id;
     const found = findEntry(entries, key) || {};
+    const allowedMarks = Array.isArray(section.allowedMarks)
+      ? section.allowedMarks
+      : section.marks
+        ? Object.keys(section.marks).map((mark) => Number(mark)).filter((mark) => Number.isFinite(mark))
+        : null;
     return {
       id: section.id,
       entries: [{
@@ -119,7 +477,8 @@ const buildSectionData = (section, existing) => {
         misses: found.misses ?? '',
         singles: found.singles ?? '',
         doubles: found.doubles ?? '',
-        triples: found.triples ?? ''
+        triples: found.triples ?? '',
+        allowedMarks
       }]
     };
   }
@@ -144,10 +503,26 @@ const buildSectionData = (section, existing) => {
   };
 };
 
+const sanitizeShotsEntry = (entry) => {
+  const clean = { ...entry };
+  if (Array.isArray(clean.shots)) {
+    clean.shots = clean.shots.map((shot) => {
+      if (shot === '' || shot === null || shot === undefined) return null;
+      if (typeof shot === 'string') return shot;
+      const num = Number(shot);
+      return Number.isFinite(num) ? num : null;
+    });
+  }
+  return clean;
+};
+
 const sanitizeFormData = (formData) => {
   const sections = (formData?.sections || []).map((section) => {
     const entries = (section.entries || []).map((entry) => {
-      const clean = { ...entry };
+      const clean = sanitizeShotsEntry(entry);
+      if (clean.allowedMarks) {
+        delete clean.allowedMarks;
+      }
       if (Array.isArray(clean.marks)) {
         clean.marks = clean.marks.map((mark) => {
           if (mark === '' || mark === null || mark === undefined) return null;
@@ -163,6 +538,14 @@ const sanitizeFormData = (formData) => {
       return clean;
     });
     const cleanSection = { ...section, entries };
+    if (Array.isArray(section.runs)) {
+      cleanSection.runs = section.runs.map((run) => {
+        const runEntries = Array.isArray(run?.entries)
+          ? run.entries.map((entry) => sanitizeShotsEntry(entry))
+          : [];
+        return { ...run, entries: runEntries };
+      });
+    }
     if (Array.isArray(section.log)) {
       cleanSection.log = section.log.map((entry) => ({
         targetIndex: toNumber(entry.targetIndex),
@@ -266,6 +649,46 @@ function TrainingSessionDetail() {
     });
   };
 
+  const applyPower33Shot = (sectionId, entryIndex, dartsPerTurn, code) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      const sections = prev.sections.map((section) => {
+        if (section.id !== sectionId) return section;
+        const entries = section.entries.map((entry, idx) => {
+          if (idx !== entryIndex) return entry;
+          const shots = Array.isArray(entry.shots) ? [...entry.shots] : [];
+          while (shots.length < dartsPerTurn) shots.push('');
+          const nextIndex = shots.findIndex((shot) => shot === '' || shot === null || shot === undefined);
+          if (nextIndex === -1) return { ...entry, shots };
+          shots[nextIndex] = code;
+          return { ...entry, shots };
+        });
+        return { ...section, entries };
+      });
+      return { ...prev, sections };
+    });
+  };
+
+  const handlePower33Restart = (sectionId, turns, dartsPerTurn, startScore) => {
+    if (!formData) return;
+    const updatedSections = formData.sections.map((section) => {
+      if (section.id !== sectionId) return section;
+      const state = computePower33State(section.entries, turns, dartsPerTurn, startScore, section.allowedSectors);
+      const run = {
+        completedAt: new Date().toISOString(),
+        totalScore: state.totalScore,
+        dartsUsed: state.shotsUsed,
+        entries: section.entries
+      };
+      const runs = Array.isArray(section.runs) ? [...section.runs, run] : [run];
+      const entries = buildPower33Entries([], turns, dartsPerTurn);
+      return { ...section, entries, runs };
+    });
+    const updated = { ...formData, sections: updatedSections };
+    setFormData(updated);
+    handleSave(undefined, updated);
+  };
+
   const applyBinaryMark = (sectionId, entryIndex, dartsPerTarget, value) => {
     setFormData((prev) => {
       if (!prev) return prev;
@@ -288,13 +711,13 @@ function TrainingSessionDetail() {
     });
   };
 
-  const handleSave = async (nextStatus) => {
+  const handleSave = async (nextStatus, overrideData) => {
     if (!formData || !session) return;
     setSaving(true);
     setError('');
     setMessage('');
     const payloadStatus = nextStatus || status;
-    const payloadData = sanitizeFormData(formData);
+    const payloadData = sanitizeFormData(overrideData || formData);
     try {
       const res = await fetchWithAuth(`${API_ROOT}/training/sessions/${session.id}`, {
         method: 'PUT',
@@ -426,8 +849,8 @@ function TrainingSessionDetail() {
 
       {sectionViews.map((section) => {
         const dataEntries = section.data?.entries || [];
-        if (section.type === 'clock') {
-          const dartsPerTarget = Number(section.dartsPerTarget) || 1;
+      if (section.type === 'clock') {
+        const dartsPerTarget = Number(section.dartsPerTarget) || 1;
           const isSingleDart = dartsPerTarget === 1;
           const isAdvanceClock = section.clockMode === 'advance';
           const isBinaryClock = section.clockMode === 'binary';
@@ -465,7 +888,7 @@ function TrainingSessionDetail() {
                     {isAdvanceClock
                       ? 'Premi S/D/T/Miss per ogni tiro sul numero attivo.'
                       : isBinaryClock
-                        ? 'Segna Hit/Miss per ognuno dei 3 tiri su ogni numero.'
+                        ? `Segna Hit/Miss per ognuno dei ${dartsPerTarget} tiri su ogni numero.`
                         : isSingleDart
                       ? 'Inserisci quante frecce hai usato per chiudere ogni numero.'
                       : `Segna quante frecce sono andate sul settore (0-${dartsPerTarget}).`}
@@ -687,8 +1110,275 @@ function TrainingSessionDetail() {
           );
         }
 
+        if (section.type === 'power-33') {
+          const turns = Number(section.turns) || 5;
+          const dartsPerTurn = Number(section.dartsPerTurn) || 3;
+          const startScore = Number(section.startScore) || 33;
+          const allowedSectors = Array.isArray(section.allowedSectors) ? section.allowedSectors : [];
+          const power33State = computePower33State(dataEntries, turns, dartsPerTurn, startScore, allowedSectors);
+          const totalScore = power33State.totalScore;
+          const shotsUsed = power33State.shotsUsed;
+          const remaining = power33State.remaining;
+          const isComplete = power33State.isComplete;
+          const savedRuns = Array.isArray(section.runs) ? section.runs.length : 0;
+          const bullUnlocked = power33State.bullUnlocked;
+          const bullGate = power33State.bullGate;
+          const bullAvailable = power33State.bullAvailable;
+          const allowedSet = allowedSectors.length
+            ? new Set(allowedSectors.map((sector) => Number(sector)).filter((sector) => Number.isFinite(sector)))
+            : null;
+          const baseAllowedSet = allowedSet && allowedSet.size ? allowedSet : null;
+          const dartboardSegments = buildDartboardSegments();
+          const dartboardLabels = buildDartboardLabels();
+          const activeTurnIndex = power33State.turnStates.findIndex((state) => !state.disableInputs);
+          const activeTurn = activeTurnIndex >= 0 ? power33State.turnStates[activeTurnIndex] : null;
+          const activeShotIndex = activeTurn ? activeTurn.normalizedShots.findIndex((shot) => isShotEmpty(shot)) : -1;
+          const activeDartNumber = activeTurn ? activeTurn.thrown + 1 : null;
+          const forcedTargets = power33State.nextForcedTargets;
+          const boardDisabled = activeTurnIndex === -1 || isComplete || activeShotIndex < 0;
+          const isFailed = !isComplete && activeTurnIndex === -1;
+          const handlePower33BoardShot = (code) => {
+            if (boardDisabled) return;
+            applyPower33Shot(section.id, activeTurnIndex, dartsPerTurn, code);
+          };
+          return (
+            <div key={section.id} className="bg-white rounded shadow p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
+                <div>
+                  <h2 className="text-lg font-semibold">{section.title}</h2>
+                  <p className="text-sm text-gray-500">
+                    Obiettivo: 33 punti in 3 turni (11 per turno). 5 turni totali da 3 frecce. Singolo=1, Doppio=2, Triplo=3 sui settori validi, S-Bull=2, D-Bull=5, resto=0.
+                  </p>
+                  {allowedSectors.length > 0 && (
+                    <div className="text-xs text-gray-500 mt-2">
+                      Settori validi: <strong>{allowedSectors.join('-')}</strong>
+                    </div>
+                  )}
+                </div>
+                <div className="text-sm text-gray-700 space-y-1">
+                  <div>Frecce: <strong>{shotsUsed}</strong> / {turns * dartsPerTurn}</div>
+                  <div>Totale: <strong>{totalScore}</strong></div>
+                  <div className={isComplete ? 'text-green-600' : ''}>
+                    Rimangono: <strong>{remaining}</strong>
+                  </div>
+                  <div className="text-xs text-gray-500">Run salvati: {savedRuns}</div>
+                </div>
+              </div>
+              {isComplete && (
+                <div className="mb-4 p-3 border rounded bg-green-50 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm font-semibold text-green-700">
+                    Hai chiuso il 33. Vuoi ricominciare o completare la sessione?
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded text-sm font-semibold bg-green-600 text-white hover:bg-green-700"
+                      onClick={() => handlePower33Restart(section.id, turns, dartsPerTurn, startScore)}
+                    >
+                      Ricomincia
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700"
+                      onClick={() => handleSave('completed')}
+                    >
+                      Completa sessione
+                    </button>
+                  </div>
+                </div>
+              )}
+              {isFailed && (
+                <div className="mb-4 p-3 border rounded bg-amber-50 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm font-semibold text-amber-700">
+                    Allenamento fallito dopo 5 turni. Vuoi ricominciare o continuare con il prossimo allenamento?
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded text-sm font-semibold bg-amber-600 text-white hover:bg-amber-700"
+                      onClick={() => handlePower33Restart(section.id, turns, dartsPerTurn, startScore)}
+                    >
+                      Ricomincia
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700"
+                      onClick={() => handleSave()}
+                    >
+                      Continua
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="grid md:grid-cols-[360px_1fr] gap-6 items-start">
+                <div className="flex flex-col items-center gap-3">
+                  <div className="text-xs font-semibold text-gray-500 uppercase">Bersaglio interattivo</div>
+                  <div className="relative">
+                    <svg
+                      viewBox={`0 0 ${DARTBOARD_SIZE} ${DARTBOARD_SIZE}`}
+                      className={`w-72 h-72 ${boardDisabled ? 'opacity-60' : ''}`}
+                      style={{ pointerEvents: boardDisabled ? 'none' : 'auto' }}
+                    >
+                      <circle cx={DARTBOARD_CENTER} cy={DARTBOARD_CENTER} r={R_DOUBLE_OUTER + 6} fill="#0f172a" />
+                      {dartboardSegments.map((segment) => {
+                        const parsed = parsePower33Shot(segment.code);
+                        const number = parsed?.sector ?? null;
+                        const isAllowedNumber = baseAllowedSet ? number != null && baseAllowedSet.has(number) : true;
+                        const isForcedNumber = forcedTargets ? number != null && forcedTargets.has(number) : false;
+                        const opacity = forcedTargets
+                          ? (isForcedNumber ? 1 : 0.25)
+                          : (isAllowedNumber ? 1 : 0.25);
+                        const strokeColor = isForcedNumber ? '#facc15' : '#0f172a';
+                        return (
+                          <path
+                            key={segment.key}
+                            d={segment.path}
+                            fill={segment.fill}
+                            stroke={strokeColor}
+                            strokeWidth={isForcedNumber ? 1.6 : 0.6}
+                            opacity={opacity}
+                            className={boardDisabled ? '' : 'cursor-pointer hover:opacity-90'}
+                            onClick={() => {
+                              if (!boardDisabled) handlePower33BoardShot(segment.code);
+                            }}
+                          >
+                            <title>{segment.code}</title>
+                          </path>
+                        );
+                      })}
+                      <circle
+                        cx={DARTBOARD_CENTER}
+                        cy={DARTBOARD_CENTER}
+                        r={R_SBULL}
+                        fill="#16a34a"
+                        stroke={bullAvailable ? '#0f172a' : '#6b7280'}
+                        strokeWidth={bullAvailable ? 0.6 : 0.4}
+                        opacity={bullAvailable ? 1 : (bullUnlocked ? 0.45 : 0.25)}
+                        className={!boardDisabled ? 'cursor-pointer hover:opacity-90' : ''}
+                        onClick={() => {
+                          if (!boardDisabled) handlePower33BoardShot('SB');
+                        }}
+                      >
+                        <title>S-Bull</title>
+                      </circle>
+                      <circle
+                        cx={DARTBOARD_CENTER}
+                        cy={DARTBOARD_CENTER}
+                        r={R_DBULL}
+                        fill="#dc2626"
+                        stroke={bullAvailable ? '#0f172a' : '#6b7280'}
+                        strokeWidth={bullAvailable ? 0.6 : 0.4}
+                        opacity={bullAvailable ? 1 : (bullUnlocked ? 0.45 : 0.25)}
+                        className={!boardDisabled ? 'cursor-pointer hover:opacity-90' : ''}
+                        onClick={() => {
+                          if (!boardDisabled) handlePower33BoardShot('DB');
+                        }}
+                      >
+                        <title>D-Bull</title>
+                      </circle>
+                      {dartboardLabels.map((label) => (
+                        <text
+                          key={label.number}
+                          x={label.x}
+                          y={label.y}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize="10"
+                          fill="#e5e7eb"
+                        >
+                          {label.number}
+                        </text>
+                      ))}
+                    </svg>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-gray-600">
+                    <span>Singolo: +1</span>
+                    <span>Doppio: +2</span>
+                    <span>Triplo: +3</span>
+                    <span>S-Bull: +2</span>
+                    <span>D-Bull: +5</span>
+                    <span>Altro: 0</span>
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    SxI = singolo interno • SxO = singolo esterno
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    Bull disponibile: <strong>{bullAvailable ? 'si' : 'no'}</strong>
+                  </div>
+                  {bullGate && (
+                    <div className="text-xs font-semibold text-amber-600">
+                      Bull bloccato: {bullGate.type === 'sector'
+                        ? `serve D${bullGate.sector}.`
+                        : 'serve un doppio sui settori validi.'}
+                    </div>
+                  )}
+                  {forcedTargets && (
+                    <div className="text-xs font-semibold text-amber-600">
+                      Target forzato: {Array.from(forcedTargets).join(' / ')}
+                    </div>
+                  )}
+                  <div className="text-xs text-gray-500">
+                    {activeTurn ? (
+                      <>Turno attivo: <strong>{activeTurn.entry.turn}</strong> • Freccia <strong>{activeDartNumber}</strong></>
+                    ) : (
+                      <>Nessun turno attivo.</>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-1 rounded text-xs font-semibold bg-gray-200 text-gray-700 hover:bg-gray-300 disabled:opacity-50"
+                      disabled={boardDisabled}
+                      onClick={() => handlePower33BoardShot('M')}
+                    >
+                      Miss
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {power33State.turnStates.map((state, entryIndex) => {
+                    const rowScore = state.applied;
+                    return (
+                      <div key={state.entry.turn} className={`border rounded-lg p-3 ${state.bust ? 'border-red-400 bg-red-50' : ''}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="font-semibold text-gray-800">Turno {state.entry.turn}</div>
+                          <div className="text-xs text-gray-500">
+                            Punti turno: <strong>{rowScore}</strong>
+                            {state.bust && <span className="ml-2 text-red-600 font-semibold">BUST</span>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 mt-2">
+                          <div className="flex items-center gap-2">
+                            {state.normalizedShots.map((shot, shotIndex) => {
+                              const value = state.shotValues ? state.shotValues[shotIndex] : null;
+                              const label = formatPower33ShotLabel(shot);
+                              const colorClass = value === null
+                                ? 'bg-gray-200 text-gray-500'
+                                : value > 0
+                                  ? 'bg-green-600 text-white'
+                                  : 'bg-red-500 text-white';
+                              return (
+                                <span key={shotIndex} className={`px-2 py-1 rounded text-xs font-semibold ${colorClass}`}>
+                                  {label || '-'}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        }
+
         if (section.type === 'score') {
           const expectedDarts = (Number(section.visits) || 1) * 3;
+          const canUseMark = (allowedMarks, markValue) => (
+            !Array.isArray(allowedMarks) || allowedMarks.length === 0 || allowedMarks.includes(markValue)
+          );
           return (
             <div key={section.id} className="bg-white rounded shadow p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -712,18 +1402,27 @@ function TrainingSessionDetail() {
                     {dataEntries.map((entry, entryIndex) => (
                       <tr key={entry.target} className="border-b last:border-b-0">
                         <td className="py-2 pr-4 font-semibold text-gray-800">{entry.label || entry.target}</td>
-                        {['misses', 'singles', 'doubles', 'triples'].map((field) => (
-                          <td key={field} className="py-2 pr-4">
-                            <input
-                              type="number"
-                              min={0}
-                              value={entry[field]}
-                              onChange={(e) => updateEntryField(section.id, entryIndex, field, e.target.value)}
-                              className="w-24 border rounded px-2 py-1"
-                              placeholder="0"
-                            />
-                          </td>
-                        ))}
+                        {[
+                          { field: 'misses', mark: 0 },
+                          { field: 'singles', mark: 1 },
+                          { field: 'doubles', mark: 2 },
+                          { field: 'triples', mark: 3 }
+                        ].map((item) => {
+                          const disabled = !canUseMark(entry.allowedMarks, item.mark);
+                          return (
+                            <td key={item.field} className="py-2 pr-4">
+                              <input
+                                type="number"
+                                min={0}
+                                value={entry[item.field]}
+                                onChange={(e) => updateEntryField(section.id, entryIndex, item.field, e.target.value)}
+                                className={`w-24 border rounded px-2 py-1 ${disabled ? 'bg-gray-100 text-gray-400' : ''}`}
+                                placeholder="0"
+                                disabled={disabled}
+                              />
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>
@@ -735,7 +1434,9 @@ function TrainingSessionDetail() {
 
         if (section.type === 'target-volume') {
           const entry = dataEntries[0] || {};
-          const isBull = String(entry.target).toLowerCase().includes('bull');
+          const canUseMark = (allowedMarks, markValue) => (
+            !Array.isArray(allowedMarks) || allowedMarks.length === 0 || allowedMarks.includes(markValue)
+          );
           return (
             <div key={section.id} className="bg-white rounded shadow p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -752,8 +1453,11 @@ function TrainingSessionDetail() {
                     min={0}
                     value={entry.misses}
                     onChange={(e) => updateEntryField(section.id, 0, 'misses', e.target.value)}
-                    className="w-full border rounded px-2 py-1"
+                    className={`w-full border rounded px-2 py-1 ${
+                      canUseMark(entry.allowedMarks, 0) ? '' : 'bg-gray-100 text-gray-400'
+                    }`}
                     placeholder="0"
+                    disabled={!canUseMark(entry.allowedMarks, 0)}
                   />
                 </div>
                 <div>
@@ -763,8 +1467,11 @@ function TrainingSessionDetail() {
                     min={0}
                     value={entry.singles}
                     onChange={(e) => updateEntryField(section.id, 0, 'singles', e.target.value)}
-                    className="w-full border rounded px-2 py-1"
+                    className={`w-full border rounded px-2 py-1 ${
+                      canUseMark(entry.allowedMarks, 1) ? '' : 'bg-gray-100 text-gray-400'
+                    }`}
                     placeholder="0"
+                    disabled={!canUseMark(entry.allowedMarks, 1)}
                   />
                 </div>
                 <div>
@@ -774,8 +1481,11 @@ function TrainingSessionDetail() {
                     min={0}
                     value={entry.doubles}
                     onChange={(e) => updateEntryField(section.id, 0, 'doubles', e.target.value)}
-                    className="w-full border rounded px-2 py-1"
+                    className={`w-full border rounded px-2 py-1 ${
+                      canUseMark(entry.allowedMarks, 2) ? '' : 'bg-gray-100 text-gray-400'
+                    }`}
                     placeholder="0"
+                    disabled={!canUseMark(entry.allowedMarks, 2)}
                   />
                 </div>
                 <div>
@@ -785,9 +1495,11 @@ function TrainingSessionDetail() {
                     min={0}
                     value={entry.triples}
                     onChange={(e) => updateEntryField(section.id, 0, 'triples', e.target.value)}
-                    className="w-full border rounded px-2 py-1"
+                    className={`w-full border rounded px-2 py-1 ${
+                      canUseMark(entry.allowedMarks, 3) ? '' : 'bg-gray-100 text-gray-400'
+                    }`}
                     placeholder="0"
-                    disabled={isBull}
+                    disabled={!canUseMark(entry.allowedMarks, 3)}
                   />
                 </div>
               </div>

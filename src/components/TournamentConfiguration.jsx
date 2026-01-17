@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import {
+  DEFAULT_FINISH_RULE,
+  DEFAULT_IN_RULE,
+  DEFAULT_PLAY_MODE,
+  getDefaultInRule
+} from '../../lib/gameRules.js';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
@@ -13,9 +19,9 @@ function TournamentConfiguration({ user, setUser }) {
   const [tournamentType, setTournamentType] = useState('elimination');
   const [gameMode, setGameMode] = useState('');
   const [bestOf, setBestOf] = useState('');
-  const [playMode, setPlayMode] = useState('online');
-  const [finishRule, setFinishRule] = useState('single-out');
-  const [inRule, setInRule] = useState('any-in');
+  const [playMode, setPlayMode] = useState(DEFAULT_PLAY_MODE);
+  const [finishRule, setFinishRule] = useState(DEFAULT_FINISH_RULE);
+  const [inRule, setInRule] = useState(DEFAULT_IN_RULE);
   const inRuleTouchedRef = useRef(false);
   const [tournamentId, setTournamentId] = useState(null);
   const navigate = useNavigate();
@@ -72,8 +78,7 @@ function TournamentConfiguration({ user, setUser }) {
 
   useEffect(() => {
     if (inRuleTouchedRef.current) return;
-    const parsed = parseInt(gameMode, 10);
-    setInRule(parsed === 301 ? 'double-in' : 'any-in');
+    setInRule(getDefaultInRule(gameMode));
   }, [gameMode]);
 
   const handleSubmit = async (e) => {

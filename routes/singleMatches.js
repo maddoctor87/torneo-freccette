@@ -2,6 +2,11 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import db from '../database.js';
 import authenticateToken from '../middlewares/authenticateToken.js';
+import {
+  DEFAULT_FINISH_RULE,
+  DEFAULT_GAME_TYPE,
+  DEFAULT_START_RULE
+} from '../lib/gameRules.js';
 
 const router = express.Router();
 const TABLE = 'single_matches_v2';
@@ -38,11 +43,11 @@ const mapRow = (row) => ({
 router.post('/single-matches', authenticateToken, (req, res) => {
   const {
     title,
-    gameType = '501',
+    gameType = DEFAULT_GAME_TYPE,
     bestOf = 3,
     maxPlayers = 2,
-    finishRule = 'single-out',
-    startRule = 'random',
+    finishRule = DEFAULT_FINISH_RULE,
+    startRule = DEFAULT_START_RULE,
     settingsConfirmed = true,
   } = req.body || {};
 

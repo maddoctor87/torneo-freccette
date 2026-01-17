@@ -2,12 +2,18 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import authenticateToken from '../middlewares/authenticateToken.js';
 import db from '../database.js';
+import {
+  buildSectionFromGame,
+  listTrainingGames,
+  CLOCK_NUMBERS,
+  CLOCK_DOUBLES_WITH_BULL,
+  CRICKET_TARGETS,
+  SCORE_MARKS,
+  CHECKOUT_LADDER_TWO_DART,
+  CHECKOUT_LADDER_THREE_DART
+} from '../lib/trainingGames.js';
 
 const router = express.Router();
-
-const CLOCK_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1);
-const CLOCK_ADVANCE_TARGETS = [...CLOCK_NUMBERS, 'S-Bull', 'D-Bull'];
-const SCORE_MARKS = { 0: 'miss', 1: 'single', 2: 'double', 3: 'triple' };
 
 const ROUTINES = [
   {
@@ -17,65 +23,79 @@ const ROUTINES = [
     sections: [
       {
         id: 'clock-single-3',
-        type: 'clock',
-        title: 'Giro orologio singoli (avanzamento S/D/T)',
-        targetType: 'single',
-        dartsPerTarget: 3,
-        clockMode: 'advance',
-        targets: CLOCK_ADVANCE_TARGETS
+        gameId: 'clock-advance',
+        overrides: {
+          title: 'Giro orologio singoli (avanzamento S/D/T)',
+          targetType: 'single'
+        }
       },
       {
         id: 'clock-single-1',
-        type: 'clock',
-        title: 'Giro orologio singoli (Hit/Miss, 3 frecce)',
-        targetType: 'single',
-        dartsPerTarget: 3,
-        clockMode: 'binary',
-        targets: CLOCK_NUMBERS,
-        note: 'Ogni freccia vale 1 se colpisci il singolo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio singoli (Hit/Miss, 3 frecce)',
+          targetType: 'single',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il singolo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       },
       {
         id: 'score',
-        type: 'score',
-        title: 'Score (5 visite da 3 frecce)',
-        visits: 5,
-        marks: SCORE_MARKS,
-        targets: [
-          { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
-          { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
-          { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
-          { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
-          { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
-        ]
+        gameId: 'score-visits',
+        overrides: {
+          title: 'Score (5 visite da 3 frecce)',
+          visits: 5,
+          marks: SCORE_MARKS,
+          targets: [
+            { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
+            { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
+            { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
+            { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
+            { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
+          ]
+        }
       },
       {
         id: 'checkout',
-        type: 'checkout',
-        title: 'Checkout (max 2 frecce)',
-        maxDarts: 2,
-        attempts: 5,
-        targets: [50, 40, 36, 32]
+        gameId: 'checkout',
+        overrides: {
+          title: 'Checkout (max 2 frecce)',
+          maxDarts: 2,
+          attempts: 5,
+          targets: [50, 40, 36, 32]
+        }
       },
       {
         id: 'checkout-121',
-        type: 'checkout',
-        title: '121 in 6 frecce',
-        maxDarts: 6,
-        attempts: 5,
-        targets: [121],
-        note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        gameId: 'checkout',
+        overrides: {
+          title: '121 in 6 frecce',
+          maxDarts: 6,
+          attempts: 5,
+          targets: [121],
+          note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        }
       },
       {
         id: 'legs-33',
-        type: 'todo',
-        title: '5 leg 33 pt',
-        note: 'Da implementare.'
+        gameId: 'power-33',
+        overrides: {
+          title: '33 power training',
+          turns: 5,
+          dartsPerTurn: 3,
+          startScore: 33,
+          allowedSectors: [5, 20, 1, 18, 7, 19, 3, 17],
+          note: 'Si parte da 33 e si arriva a 0. Punti validi su 5-20-1-18-7-19-3-17 e S/D-Bull.'
+        }
       },
       {
         id: 'best-of-5',
-        type: 'todo',
-        title: 'Partita al meglio dei 5 : av',
-        note: 'Da implementare.'
+        gameId: 'todo',
+        overrides: {
+          title: 'Partita al meglio dei 5 : av',
+          note: 'Da implementare.'
+        }
       }
     ]
   },
@@ -86,65 +106,79 @@ const ROUTINES = [
     sections: [
       {
         id: 'clock-double-3',
-        type: 'clock',
-        title: 'Giro orologio doppi (avanzamento S/D/T)',
-        targetType: 'double',
-        dartsPerTarget: 3,
-        clockMode: 'advance',
-        targets: CLOCK_ADVANCE_TARGETS
+        gameId: 'clock-advance',
+        overrides: {
+          title: 'Giro orologio doppi (avanzamento S/D/T)',
+          targetType: 'double'
+        }
       },
       {
         id: 'clock-double-1',
-        type: 'clock',
-        title: 'Giro orologio doppi (Hit/Miss, 3 frecce)',
-        targetType: 'double',
-        dartsPerTarget: 3,
-        clockMode: 'binary',
-        targets: CLOCK_NUMBERS,
-        note: 'Ogni freccia vale 1 se colpisci il doppio, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio doppi (Hit/Miss, 3 frecce)',
+          targetType: 'double',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il doppio, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       },
       {
         id: 'score',
-        type: 'score',
-        title: 'Score (5 visite da 3 frecce)',
-        visits: 5,
-        marks: SCORE_MARKS,
-        targets: [
-          { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
-          { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
-          { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
-          { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
-          { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
-        ]
+        gameId: 'score-visits',
+        overrides: {
+          title: 'Score (5 visite da 3 frecce)',
+          visits: 5,
+          marks: SCORE_MARKS,
+          targets: [
+            { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
+            { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
+            { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
+            { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
+            { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
+          ]
+        }
       },
       {
         id: 'checkout',
-        type: 'checkout',
-        title: 'Checkout (max 2 frecce)',
-        maxDarts: 2,
-        attempts: 5,
-        targets: [50, 40, 36, 32]
+        gameId: 'checkout',
+        overrides: {
+          title: 'Checkout (max 2 frecce)',
+          maxDarts: 2,
+          attempts: 5,
+          targets: [50, 40, 36, 32]
+        }
       },
       {
         id: 'checkout-121',
-        type: 'checkout',
-        title: '121 in 6 frecce',
-        maxDarts: 6,
-        attempts: 5,
-        targets: [121],
-        note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        gameId: 'checkout',
+        overrides: {
+          title: '121 in 6 frecce',
+          maxDarts: 6,
+          attempts: 5,
+          targets: [121],
+          note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        }
       },
       {
         id: 'legs-33',
-        type: 'todo',
-        title: '5 leg 33 pt',
-        note: 'Da implementare.'
+        gameId: 'power-33',
+        overrides: {
+          title: '33 power training',
+          turns: 5,
+          dartsPerTurn: 3,
+          startScore: 33,
+          allowedSectors: [5, 20, 1, 18, 7, 19, 3, 17],
+          note: 'Si parte da 33 e si arriva a 0. Punti validi su 5-20-1-18-7-19-3-17 e S/D-Bull.'
+        }
       },
       {
         id: 'best-of-5',
-        type: 'todo',
-        title: 'Partita al meglio dei 5 : av',
-        note: 'Da implementare.'
+        gameId: 'todo',
+        overrides: {
+          title: 'Partita al meglio dei 5 : av',
+          note: 'Da implementare.'
+        }
       }
     ]
   },
@@ -155,34 +189,44 @@ const ROUTINES = [
     sections: [
       {
         id: '100-20',
-        type: 'target-volume',
-        title: '100 al 20',
-        darts: 100,
-        target: 20,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 20',
+          darts: 100,
+          target: 20,
+          marks: SCORE_MARKS
+        }
       },
       {
         id: '100-bull',
-        type: 'target-volume',
-        title: '100 al bull',
-        darts: 100,
-        target: 'bull',
-        marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al bull',
+          darts: 100,
+          target: 'bull',
+          marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        }
       },
       {
         id: '100-19',
-        type: 'target-volume',
-        title: '100 al 19',
-        darts: 100,
-        target: 19,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 19',
+          darts: 100,
+          target: 19,
+          marks: SCORE_MARKS
+        }
       },
       {
         id: 'clock',
-        type: 'clock',
-        title: 'Giro orologio (1 freccia per numero)',
-        dartsPerTarget: 1,
-        targets: CLOCK_NUMBERS
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio (Hit/Miss, 3 frecce)',
+          targetType: 'single',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il singolo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       }
     ]
   },
@@ -193,65 +237,79 @@ const ROUTINES = [
     sections: [
       {
         id: 'clock-triple-3',
-        type: 'clock',
-        title: 'Giro orologio tripli (avanzamento S/D/T)',
-        targetType: 'triple',
-        dartsPerTarget: 3,
-        clockMode: 'advance',
-        targets: CLOCK_ADVANCE_TARGETS
+        gameId: 'clock-advance',
+        overrides: {
+          title: 'Giro orologio tripli (avanzamento S/D/T)',
+          targetType: 'triple'
+        }
       },
       {
         id: 'clock-triple-1',
-        type: 'clock',
-        title: 'Giro orologio tripli (Hit/Miss, 3 frecce)',
-        targetType: 'triple',
-        dartsPerTarget: 3,
-        clockMode: 'binary',
-        targets: CLOCK_NUMBERS,
-        note: 'Ogni freccia vale 1 se colpisci il triplo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio tripli (Hit/Miss, 3 frecce)',
+          targetType: 'triple',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il triplo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       },
       {
         id: 'score',
-        type: 'score',
-        title: 'Score (5 visite da 3 frecce)',
-        visits: 5,
-        marks: SCORE_MARKS,
-        targets: [
-          { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
-          { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
-          { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
-          { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
-          { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
-        ]
+        gameId: 'score-visits',
+        overrides: {
+          title: 'Score (5 visite da 3 frecce)',
+          visits: 5,
+          marks: SCORE_MARKS,
+          targets: [
+            { id: 'bull', label: 'Bull', allowedMarks: [0, 1, 2] },
+            { id: '20', label: '20', allowedMarks: [0, 1, 2, 3] },
+            { id: '19', label: '19', allowedMarks: [0, 1, 2, 3] },
+            { id: '18', label: '18', allowedMarks: [0, 1, 2, 3] },
+            { id: '20-19-18', label: '20-19-18', allowedMarks: [0, 1, 2, 3] }
+          ]
+        }
       },
       {
         id: 'checkout',
-        type: 'checkout',
-        title: 'Checkout (max 2 frecce)',
-        maxDarts: 2,
-        attempts: 5,
-        targets: [50, 40, 36, 32]
+        gameId: 'checkout',
+        overrides: {
+          title: 'Checkout (max 2 frecce)',
+          maxDarts: 2,
+          attempts: 5,
+          targets: [50, 40, 36, 32]
+        }
       },
       {
         id: 'checkout-121',
-        type: 'checkout',
-        title: '121 in 6 frecce',
-        maxDarts: 6,
-        attempts: 5,
-        targets: [121],
-        note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        gameId: 'checkout',
+        overrides: {
+          title: '121 in 6 frecce',
+          maxDarts: 6,
+          attempts: 5,
+          targets: [121],
+          note: 'Limite rigido: 121 chiuso in 6 frecce.'
+        }
       },
       {
         id: 'legs-33',
-        type: 'todo',
-        title: '5 leg 33 pt',
-        note: 'Da implementare.'
+        gameId: 'power-33',
+        overrides: {
+          title: '33 power training',
+          turns: 5,
+          dartsPerTurn: 3,
+          startScore: 33,
+          allowedSectors: [5, 20, 1, 18, 7, 19, 3, 17],
+          note: 'Si parte da 33 e si arriva a 0. Punti validi su 5-20-1-18-7-19-3-17 e S/D-Bull.'
+        }
       },
       {
         id: 'best-of-5',
-        type: 'todo',
-        title: 'Partita al meglio dei 5 : av',
-        note: 'Da implementare.'
+        gameId: 'todo',
+        overrides: {
+          title: 'Partita al meglio dei 5 : av',
+          note: 'Da implementare.'
+        }
       }
     ]
   },
@@ -262,34 +320,44 @@ const ROUTINES = [
     sections: [
       {
         id: '100-19',
-        type: 'target-volume',
-        title: '100 al 19',
-        darts: 100,
-        target: 19,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 19',
+          darts: 100,
+          target: 19,
+          marks: SCORE_MARKS
+        }
       },
       {
         id: '100-20',
-        type: 'target-volume',
-        title: '100 al 20',
-        darts: 100,
-        target: 20,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 20',
+          darts: 100,
+          target: 20,
+          marks: SCORE_MARKS
+        }
       },
       {
         id: '100-bull',
-        type: 'target-volume',
-        title: '100 al bull',
-        darts: 100,
-        target: 'bull',
-        marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al bull',
+          darts: 100,
+          target: 'bull',
+          marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        }
       },
       {
         id: 'clock',
-        type: 'clock',
-        title: 'Giro orologio (1 freccia per numero)',
-        dartsPerTarget: 1,
-        targets: CLOCK_NUMBERS
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio (Hit/Miss, 3 frecce)',
+          targetType: 'single',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il singolo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       }
     ]
   },
@@ -300,44 +368,230 @@ const ROUTINES = [
     sections: [
       {
         id: 'clock',
-        type: 'clock',
-        title: 'Giro orologio (1 freccia per numero)',
-        dartsPerTarget: 1,
-        targets: CLOCK_NUMBERS
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: 'Giro orologio (Hit/Miss, 3 frecce)',
+          targetType: 'single',
+          dartsPerTarget: 3,
+          targets: CLOCK_NUMBERS,
+          note: 'Ogni freccia vale 1 se colpisci il singolo, 0 se miss. Si passa al numero successivo dopo 3 tiri.'
+        }
       },
       {
         id: '100-bull',
-        type: 'target-volume',
-        title: '100 al bull',
-        darts: 100,
-        target: 'bull',
-        marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al bull',
+          darts: 100,
+          target: 'bull',
+          marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        }
       },
       {
         id: '100-19',
-        type: 'target-volume',
-        title: '100 al 19',
-        darts: 100,
-        target: 19,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 19',
+          darts: 100,
+          target: 19,
+          marks: SCORE_MARKS
+        }
       },
       {
         id: '100-20',
-        type: 'target-volume',
-        title: '100 al 20',
-        darts: 100,
-        target: 20,
-        marks: SCORE_MARKS
+        gameId: 'target-volume',
+        overrides: {
+          title: '100 al 20',
+          darts: 100,
+          target: 20,
+          marks: SCORE_MARKS
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-1',
+    title: 'Routine 1 - Precisione mista',
+    description: 'Singoli 20, doppi, bull, cricket, singoli.',
+    sections: [
+      {
+        id: 'r1-20-single-9',
+        gameId: 'target-volume',
+        overrides: {
+          title: '9 frecce al 20 singolo',
+          darts: 9,
+          target: 20,
+          marks: { 0: 'miss', 1: 'single' },
+          note: 'Doppio/triplo valgono 0.'
+        }
+      },
+      {
+        id: 'r1-doubles-1dart',
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: '1 freccia per ogni doppio (con D-Bull)',
+          targetType: 'double',
+          dartsPerTarget: 1,
+          targets: CLOCK_DOUBLES_WITH_BULL
+        }
+      },
+      {
+        id: 'r1-bull-50',
+        gameId: 'target-volume',
+        overrides: {
+          title: '50 frecce al bull',
+          darts: 50,
+          target: 'bull',
+          marks: { 0: 'miss', 1: 'single', 2: 'double' }
+        }
+      },
+      {
+        id: 'r1-cricket-3darts',
+        gameId: 'score-visits',
+        overrides: {
+          title: 'Cricket (3 frecce per numero)',
+          visits: CRICKET_TARGETS.length,
+          marks: SCORE_MARKS,
+          targets: CRICKET_TARGETS.map((target) => ({
+            id: String(target),
+            label: String(target).toUpperCase() === 'BULL' ? 'Bull' : String(target),
+            allowedMarks: String(target).toLowerCase().includes('bull') ? [0, 1, 2] : [0, 1, 2, 3]
+          }))
+        }
+      },
+      {
+        id: 'r1-singles-1dart',
+        gameId: 'clock-hitmiss',
+        overrides: {
+          title: '1 freccia per ogni numero singolo',
+          targetType: 'single',
+          dartsPerTarget: 1,
+          targets: CLOCK_NUMBERS
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-2',
+    title: 'Routine 2 - Chiusure da tabella',
+    description: 'Esercizio chiusure partendo dal 40.',
+    sections: [
+      {
+        id: 'r2-checkout-2d',
+        gameId: 'checkout',
+        overrides: {
+          title: 'Chiusure (2 frecce) da tabella',
+          maxDarts: 2,
+          attempts: 1,
+          targets: CHECKOUT_LADDER_TWO_DART,
+          note: 'Parti da 40 e avanza con la tabella.'
+        }
+      },
+      {
+        id: 'r2-checkout-3d',
+        gameId: 'checkout',
+        overrides: {
+          title: 'Chiusure (3 frecce) da tabella',
+          maxDarts: 3,
+          attempts: 1,
+          targets: CHECKOUT_LADDER_THREE_DART,
+          note: 'Parti da 40 e avanza con la tabella.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-3',
+    title: 'Routine 3 - 50-out',
+    description: 'Double-out in 3 frecce (10 tentativi).',
+    sections: [
+      {
+        id: 'r3-50-out',
+        gameId: 'checkout',
+        overrides: {
+          title: '50-out (double-out, 3 frecce)',
+          maxDarts: 3,
+          attempts: 10,
+          targets: [50],
+          note: 'Chiudi in double-out.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-4',
+    title: 'Routine 4 - 101-out',
+    description: 'Double-out in 3 frecce (10 tentativi).',
+    sections: [
+      {
+        id: 'r4-101-out',
+        gameId: 'checkout',
+        overrides: {
+          title: '101-out (double-out, 3 frecce)',
+          maxDarts: 3,
+          attempts: 10,
+          targets: [101],
+          note: 'Chiudi in double-out.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-5',
+    title: 'Routine 5 - 6 numeri (50 round)',
+    description: 'Allenamento a punti su numeri scelti.',
+    sections: [
+      {
+        id: 'r5-custom',
+        gameId: 'todo',
+        overrides: {
+          title: '6 numeri per 50 round',
+          note: 'Da implementare: 3 frecce per numero, media punti/freccia.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-6',
+    title: 'Routine 6 - 3 numeri per round',
+    description: 'Allenamento con 3 numeri diversi per round.',
+    sections: [
+      {
+        id: 'r6-custom',
+        gameId: 'todo',
+        overrides: {
+          title: '3 numeri per round (50 round)',
+          note: 'Da implementare: 1 freccia per numero, cambio numeri ogni round.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'routine-7',
+    title: 'Routine 7 - Cricket vs avversario',
+    description: 'Simulazione cricket contro avversario finto.',
+    sections: [
+      {
+        id: 'r7-cricket-ai',
+        gameId: 'todo',
+        overrides: {
+          title: 'Cricket vs avversario finto',
+          note: 'Da implementare.'
+        }
       }
     ]
   }
 ];
 
+const buildRoutineSections = (routine) => (
+  (routine.sections || []).map((section) => buildSectionFromGame(section)).filter(Boolean)
+);
+
 const routineSummary = (routine) => ({
   id: routine.id,
   title: routine.title,
   description: routine.description,
-  sectionCount: routine.sections.length
+  sectionCount: buildRoutineSections(routine).length
 });
 
 const parseSessionRow = (row) => {
@@ -370,10 +624,14 @@ router.get('/training/routines', authenticateToken, (_req, res) => {
   res.json(ROUTINES.map(routineSummary));
 });
 
+router.get('/training/games', authenticateToken, (_req, res) => {
+  res.json(listTrainingGames());
+});
+
 router.get('/training/routines/:id', authenticateToken, (req, res) => {
   const routine = ROUTINES.find(r => r.id === req.params.id);
   if (!routine) return res.status(404).json({ error: 'Routine non trovata.' });
-  res.json(routine);
+  res.json({ ...routine, sections: buildRoutineSections(routine) });
 });
 
 router.get('/training/sessions', authenticateToken, (req, res) => {
@@ -393,7 +651,8 @@ router.post('/training/sessions', authenticateToken, (req, res) => {
   if (!routine) return res.status(400).json({ error: 'Routine non valida.' });
   const id = uuidv4();
   const now = new Date().toISOString();
-  const data = JSON.stringify({ sections: routine.sections.map(section => ({ id: section.id, entries: [] })) });
+  const sections = buildRoutineSections(routine);
+  const data = JSON.stringify({ sections: sections.map(section => ({ id: section.id, entries: [] })) });
 
   db.run(
     'INSERT INTO training_sessions (id, user_id, routine_id, routine_title, status, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

@@ -3,14 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { isTokenValid } from '../utils/authToken';
 
 function Home() {
-  const logoSrc = import.meta.env.BASE_URL
-    ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}/images/logo.png`
-    : '/images/logo.png';
+  const baseUrl = import.meta.env.BASE_URL?.replace(/\/$/, '') || '';
+  const logoSrc = `${baseUrl}/images/logo.png`;
+  const backgroundSrc = `${baseUrl}/images/sfondo.png`;
   const navigate = useNavigate();
   const hasValidToken = isTokenValid(localStorage.getItem('token'));
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-cover bg-center" style={{ backgroundImage: "url('/images/sfondo.png')" }}>
+    <div className="min-h-screen flex items-center justify-center bg-cover bg-center" style={{ backgroundImage: `url('${backgroundSrc}')` }}>
       <div className="bg-white/80 rounded-xl shadow-2xl p-8 flex flex-col items-center text-center max-w-xl w-full">
         {!hasValidToken ? (
           <>
