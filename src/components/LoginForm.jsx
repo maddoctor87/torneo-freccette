@@ -1,4 +1,3 @@
-import { fetchWithAuth } from '../utils/fetchWithAuth';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -32,23 +31,12 @@ function LoginForm({ onLogin }) {
       }
       const { token, user } = await response.json();
       localStorage.setItem('token', token);
-      // Qui puoi usare fetchWithAuth se serve il token
-      await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/mark-online`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: user.id, nickname: user.nickname }),
-      });
       onLogin(user);
       navigate('/dashboard');
     } catch (err) {
       console.error('Errore durante il login:', err.message);
       setError(err.message);
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    setUser(null);
   };
 
   return (

@@ -7,29 +7,206 @@ import { Link, useNavigate } from 'react-router-dom';
 const API_URL = import.meta.env.VITE_API_URL;
 const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`; // endpoint protetti sotto /api
 const SIGNALING_URL = resolveSignalingUrl();
+
+function ChatPanel({
+  className = '',
+  messageBoxClassName = '',
+  inputRef,
+  activeChatLabel,
+  chatTab,
+  setChatTab,
+  pmTabs,
+  pmThreads,
+  systemUnread,
+  openPm,
+  closePm,
+  focusChatInput,
+  activePm,
+  userNickname,
+  activeChatMessages,
+  chatInput,
+  setChatInput,
+  sendChatMessage
+}) {
+  const tabs = Array.isArray(pmTabs) ? pmTabs : [];
+  const threads = pmThreads && typeof pmThreads === 'object' ? pmThreads : {};
+  const messages = Array.isArray(activeChatMessages) ? activeChatMessages : [];
+  const isSystem = chatTab === 'system';
+  return (
+    <div className={`bg-gray-100 p-4 rounded-lg shadow-md flex flex-col ${className}`}>
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-xl font-bold">Chat</h2>
+        <span className="text-xs text-gray-500">{activeChatLabel}</span>
+      </div>
+
+      <div className="flex items-center gap-2 mb-3 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => {
+            setChatTab('lobby');
+            window.setTimeout(() => focusChatInput?.(), 0);
+          }}
+          className={`px-3 py-1 rounded border text-sm whitespace-nowrap ${chatTab === 'lobby' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+        >
+          Lobby
+        </button>
+        <button
+          type="button"
+          onClick={() => setChatTab('system')}
+          className={`px-3 py-1 rounded border text-sm whitespace-nowrap flex items-center gap-2 ${chatTab === 'system' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+          title="Notifiche di sistema"
+        >
+          <span>Sistema</span>
+          {systemUnread > 0 && (
+            <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[10px]">
+              {systemUnread > 99 ? '99+' : systemUnread}
+            </span>
+          )}
+        </button>
+        {tabs.map(peer => {
+          const unread = threads[peer]?.unread || 0;
+          const selected = chatTab === `pm:${peer}`;
+          return (
+            <button
+              key={peer}
+              type="button"
+              onClick={() => openPm(peer)}
+              className={`px-3 py-1 rounded border text-sm whitespace-nowrap flex items-center gap-2 ${selected ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+              title={`PM con ${peer}`}
+            >
+              <span className="max-w-28 truncate">{peer}</span>
+              {unread > 0 && (
+                <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-[10px]">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+              <span
+                role="button"
+                tabIndex={0}
+                className={`text-sm ${selected ? 'text-white/90 hover:text-white' : 'text-gray-500 hover:text-gray-900'}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closePm(peer);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  closePm(peer);
+                }}
+                aria-label={`Chiudi PM con ${peer}`}
+                title="Chiudi"
+              >
+                ×
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={messageBoxClassName}>
+        {messages.length === 0 && <div className="text-gray-500">Nessun messaggio.</div>}
+        {messages.map((m, idx) => {
+          if (isSystem) {
+            return (
+              <div key={`${m.timestamp || 't'}-${idx}`} className="leading-tight">
+                <span className="text-gray-400 text-[11px]">{new Date(m.timestamp || Date.now()).toLocaleTimeString()}</span>
+                <div className="text-gray-700 break-words">{m.message}</div>
+              </div>
+            );
+          }
+          if (activePm) {
+            const mine = m.from === userNickname;
+            return (
+              <div key={`${m.timestamp || 't'}-${idx}`} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[85%] rounded px-2 py-1 ${mine ? 'bg-indigo-100 text-gray-800' : 'bg-white text-gray-800 border border-gray-200'}`}>
+                  <div className="text-[11px] text-gray-500 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-gray-700">{mine ? 'Tu' : m.from}</span>
+                    <span>{new Date(m.timestamp || Date.now()).toLocaleTimeString()}</span>
+                  </div>
+                  <div className="text-sm break-words">{m.message}</div>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <div key={idx} className="leading-tight">
+              <span className="font-semibold text-gray-800">{m.nickname}</span>{' '}
+              <span className="text-gray-400 text-[11px]">{new Date(m.timestamp || Date.now()).toLocaleTimeString()}</span>
+              <div className="text-gray-700 break-words">{m.message}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex gap-2">
+        <input
+          ref={inputRef}
+          value={chatInput}
+          onChange={e => setChatInput(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') sendChatMessage(); }}
+          className="flex-1 border rounded px-3 py-2 disabled:bg-gray-100 disabled:text-gray-500"
+          placeholder={isSystem ? 'Notifiche di sistema (solo lettura)' : (activePm ? `Scrivi a ${activePm}...` : 'Scrivi un messaggio in lobby...')}
+          disabled={isSystem}
+        />
+        <button
+          onClick={sendChatMessage}
+          disabled={isSystem}
+          className="bg-indigo-500 hover:bg-indigo-600 disabled:bg-gray-400 text-white px-4 py-2 rounded"
+        >
+          Invia
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({ user }) {
   const [tournaments, setTournaments] = useState([]);
   const [error, setError] = useState('');
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [showOnline, setShowOnline] = useState(false);
-  const [singleMatches, setSingleMatches] = useState([]);
-  const [completedMatches, setCompletedMatches] = useState([]);
-  const [chatMessages, setChatMessages] = useState([]);
-  const [chatInput, setChatInput] = useState('');
-  const [leaderboard, setLeaderboard] = useState({ sr301: [], sr501: [], overall: [] });
-  const [profileDetails, setProfileDetails] = useState(null);
-  const navigate = useNavigate();
-  const matchFetchRef = useRef({
-    inFlight: false,
-    pending: false,
-    debounceId: null,
+	  const [singleMatches, setSingleMatches] = useState([]);
+	  const [completedMatches, setCompletedMatches] = useState([]);
+	  const [chatMessages, setChatMessages] = useState([]);
+	  const [systemMessages, setSystemMessages] = useState([]);
+	  const [systemUnread, setSystemUnread] = useState(0);
+	  const [chatInput, setChatInput] = useState('');
+	  const [chatTab, setChatTab] = useState('lobby'); // 'lobby' | 'system' | `pm:${nickname}`
+	  const [pmTabs, setPmTabs] = useState([]); // array of nicknames (max 4)
+	  const [pmThreads, setPmThreads] = useState({}); // nickname => { messages, unread, lastAt }
+	  const [leaderboard, setLeaderboard] = useState({ sr301: [], sr501: [], overall: [] });
+	  const [profileDetails, setProfileDetails] = useState(null);
+	  const navigate = useNavigate();
+	  const chatTabRef = useRef('lobby');
+	  const desktopChatInputRef = useRef(null);
+	  const mobileChatInputRef = useRef(null);
+	  const matchFetchRef = useRef({
+	    inFlight: false,
+	    pending: false,
+	    debounceId: null,
     controller: null,
     unmounted: false
   });
   const playerAvg = profileDetails?.stats?.avg?.toFixed?.(1) ?? 'N/D';
-  const playerRank = profileDetails?.rating?.rankOverall ?? 'N/D';
-  const bannerUrl = profileDetails?.profileBanner || `${import.meta.env.BASE_URL?.replace(/\/$/, '') || ''}/images/banner/darts_banner_1.png`;
-  const avatarUrl = profileDetails?.profilePhoto || `${import.meta.env.BASE_URL?.replace(/\/$/, '') || ''}/images/avatar/darts_avatar_1.png`;
+	  const playerRank = profileDetails?.rating?.rankOverall ?? 'N/D';
+	  const bannerUrl = profileDetails?.profileBanner || `${import.meta.env.BASE_URL?.replace(/\/$/, '') || ''}/images/banner/darts_banner_1.png`;
+	  const avatarUrl = profileDetails?.profilePhoto || `${import.meta.env.BASE_URL?.replace(/\/$/, '') || ''}/images/avatar/darts_avatar_1.png`;
+
+	  useEffect(() => {
+	    chatTabRef.current = chatTab;
+      if (chatTab === 'system') setSystemUnread(0);
+	  }, [chatTab]);
+
+	  const focusChatInput = useCallback(() => {
+	    const candidates = [desktopChatInputRef.current, mobileChatInputRef.current].filter(Boolean);
+	    for (const el of candidates) {
+	      if (el && el.offsetParent !== null && !el.disabled) {
+	        el.focus();
+	        return;
+	      }
+	    }
+	  }, []);
 
   useEffect(() => {
     const fetchTournaments = async () => {
@@ -47,19 +224,40 @@ function Dashboard({ user }) {
     fetchTournaments();
   }, []);
 
-  const fetchOnlineUsers = async () => {
+  const fetchOnlineUsers = useCallback(async () => {
     try {
       const res = await fetchWithAuth(`${API_ROOT}/online-users`);
-      if (res.ok) {
-        const data = await res.json();
-        setOnlineUsers(data);
-      } else {
+      if (!res.ok) {
         setOnlineUsers([]);
+        return;
       }
+      const data = await res.json().catch(() => []);
+      setOnlineUsers(Array.isArray(data) ? data : []);
     } catch {
       setOnlineUsers([]);
     }
-  };
+  }, [API_ROOT]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const tick = () => {
+      if (!isTokenValid(localStorage.getItem('token'))) return;
+      fetchOnlineUsers();
+    };
+    tick();
+    const intervalId = window.setInterval(tick, 15000);
+    return () => window.clearInterval(intervalId);
+  }, [user?.id, fetchOnlineUsers]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const onUpdate = () => {
+      if (!isTokenValid(localStorage.getItem('token'))) return;
+      fetchOnlineUsers();
+    };
+    socket.on('online-users-updated', onUpdate);
+    return () => socket.off('online-users-updated', onUpdate);
+  }, [user?.id, fetchOnlineUsers]);
 
   const handleDeleteMatch = async (match) => {
     try {
@@ -206,68 +404,135 @@ function Dashboard({ user }) {
     fetchLeaderboard();
   }, [fetchLeaderboard]);
 
-  useEffect(() => {
-    const markOnline = async () => {
-      if (!user?.id) return;
-      if (!isTokenValid(localStorage.getItem('token'))) return;
-      try {
-        await fetchWithAuth(`${API_URL}/api/mark-online`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: user.id })
-        });
-      } catch { /* ignore */ }
-    };
-    markOnline();
-  }, [user]);
+  const openPm = useCallback((peerNickname) => {
+    const peer = typeof peerNickname === 'string' ? peerNickname.trim() : '';
+    if (!peer || peer === user?.nickname) return;
+    setPmTabs(prev => [peer, ...prev.filter(n => n !== peer)].slice(0, 4));
+    setPmThreads(prev => {
+      const current = prev[peer] || { messages: [], unread: 0, lastAt: 0 };
+      return { ...prev, [peer]: { ...current, unread: 0, lastAt: Date.now() } };
+    });
+    setChatTab(`pm:${peer}`);
+    socket.emit('pm-join', { with: peer });
+    window.setTimeout(() => focusChatInput(), 0);
+  }, [user?.nickname, focusChatInput]);
 
-  // Chat pubblica dashboard
+  const closePm = useCallback((peerNickname) => {
+    const peer = typeof peerNickname === 'string' ? peerNickname.trim() : '';
+    if (!peer) return;
+    setPmTabs(prev => prev.filter(n => n !== peer));
+    setPmThreads(prev => {
+      if (!prev[peer]) return prev;
+      const next = { ...prev };
+      delete next[peer];
+      return next;
+    });
+    setChatTab(prev => (prev === `pm:${peer}` ? 'lobby' : prev));
+    window.setTimeout(() => focusChatInput(), 0);
+  }, [focusChatInput]);
+
+  // Chat dashboard: lobby + PM
   useEffect(() => {
     if (!user?.nickname) return;
-    socket.emit('join-dashboard-chat', { nickname: user.nickname });
-    const onHistory = (msgs) => setChatMessages(msgs || []);
+    const joinDashboardChat = () => socket.emit('join-dashboard-chat', { nickname: user.nickname });
+    joinDashboardChat();
+    socket.on('connect', joinDashboardChat);
+
+    const onHistory = (msgs) => setChatMessages(Array.isArray(msgs) ? msgs : []);
     const onMessage = (msg) => setChatMessages(prev => [...prev.slice(-99), msg]);
+    const onSystemHistory = (msgs) => {
+      setSystemMessages(Array.isArray(msgs) ? msgs : []);
+      setSystemUnread(0);
+    };
+    const onSystemMessage = (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+      setSystemMessages(prev => [...prev.slice(-199), msg]);
+      if (chatTabRef.current !== 'system') setSystemUnread(prev => Math.min((prev || 0) + 1, 999));
+    };
+    const onPmHistory = (payload) => {
+      const peer = payload?.with;
+      const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+      if (!peer) return;
+      setPmTabs(prev => [peer, ...prev.filter(n => n !== peer)].slice(0, 4));
+      setPmThreads(prev => {
+        const current = prev[peer] || { messages: [], unread: 0, lastAt: 0 };
+        return { ...prev, [peer]: { ...current, messages, unread: 0, lastAt: Date.now() } };
+      });
+    };
+    const onPmMessage = (entry) => {
+      const me = user.nickname;
+      if (!entry || typeof entry !== 'object') return;
+      if (!entry.from || !entry.to || !entry.message) return;
+      const other = entry.from === me ? entry.to : entry.from;
+      if (!other) return;
+      setPmTabs(prev => [other, ...prev.filter(n => n !== other)].slice(0, 4));
+      setPmThreads(prev => {
+        const current = prev[other] || { messages: [], unread: 0, lastAt: 0 };
+        const messages = [...(current.messages || []), entry].slice(-200);
+        const isActive = chatTabRef.current === `pm:${other}`;
+        return {
+          ...prev,
+          [other]: {
+            ...current,
+            messages,
+            unread: isActive ? 0 : (current.unread || 0) + 1,
+            lastAt: Date.now()
+          }
+        };
+      });
+    };
+
     socket.on('dashboard-chat-history', onHistory);
     socket.on('dashboard-chat-message', onMessage);
+    socket.on('dashboard-system-history', onSystemHistory);
+    socket.on('dashboard-system-message', onSystemMessage);
+    socket.on('pm-history', onPmHistory);
+    socket.on('pm-message', onPmMessage);
     return () => {
+      socket.off('connect', joinDashboardChat);
       socket.off('dashboard-chat-history', onHistory);
       socket.off('dashboard-chat-message', onMessage);
+      socket.off('dashboard-system-history', onSystemHistory);
+      socket.off('dashboard-system-message', onSystemMessage);
+      socket.off('pm-history', onPmHistory);
+      socket.off('pm-message', onPmMessage);
     };
-  }, [user]);
+  }, [user?.nickname]);
 
   const sendChatMessage = () => {
     const text = chatInput.trim();
     if (!text) return;
-    socket.emit('dashboard-chat-message', { nickname: user?.nickname || 'Anonimo', message: text });
-    setChatInput('');
+    if (chatTab === 'system') return;
+    if (chatTab === 'lobby') {
+      socket.emit('dashboard-chat-message', { nickname: user?.nickname || 'Anonimo', message: text });
+      setChatInput('');
+      return;
+    }
+    if (chatTab.startsWith('pm:')) {
+      const to = chatTab.slice(3);
+      if (!to) return;
+      socket.emit('pm-message', { to, message: text });
+      setChatInput('');
+    }
   };
 
   const handleCreateTournament = () => navigate('/tournament/create');
 
-  useEffect(() => {
-    const markUserOffline = () => {
-      if (!user) return;
-      if (!isTokenValid(localStorage.getItem('token'))) return;
-      fetchWithAuth(`${API_URL}/api/mark-offline`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: user.id }),
-        keepalive: true
-      }).catch(() => {});
-    };
+	  if (!user) return null;
 
-    window.addEventListener('beforeunload', markUserOffline);
+	  const activePm = chatTab.startsWith('pm:') ? chatTab.slice(3) : null;
+	  const activePmThread = activePm ? pmThreads[activePm] : null;
+	  const activeChatMessages =
+      chatTab === 'system'
+        ? systemMessages
+        : (activePm ? (activePmThread?.messages || []) : chatMessages);
+	  const activeChatLabel =
+      chatTab === 'system'
+        ? 'Sistema'
+        : (activePm ? `PM • ${activePm}` : 'Lobby');
 
-    return () => {
-      window.removeEventListener('beforeunload', markUserOffline);
-      markUserOffline();
-    };
-  }, [user]);
-
-  if (!user) return null;
-
-  return (
-    <div className="container mx-auto px-4 py-6 flex flex-col gap-6">
+		  return (
+	    <div className="container mx-auto px-4 py-6 flex flex-col gap-6">
       {/* Banner benvenuto full width */}
       <div
         className="w-full p-4 rounded-lg shadow relative overflow-hidden"
@@ -277,14 +542,20 @@ function Dashboard({ user }) {
           backgroundPosition: 'center'
         }}
       >
-        <div className="absolute inset-0 bg-black/50" />
-        <div className="relative flex items-center gap-4 mb-3">
-          <img src={avatarUrl} alt="Avatar" className="w-14 h-14 rounded-full border-2 border-white shadow-lg object-cover" />
-          <div>
-            <h1 className="text-3xl font-bold mb-1 text-white drop-shadow">Benvenuto, {user.nickname}!</h1>
-            <p className="text-lg text-gray-100">Qui puoi gestire i tuoi tornei e partecipare a quelli esistenti.</p>
-          </div>
-        </div>
+	        <div className="absolute inset-0 bg-black/50" />
+	        <div className="relative flex items-center gap-4 mb-3">
+	          <Link to="/profile" aria-label="Vai al profilo" title="Vai al profilo" className="shrink-0">
+	            <img
+	              src={avatarUrl}
+	              alt="Avatar"
+	              className="w-14 h-14 rounded-full border-2 border-white shadow-lg object-cover cursor-pointer hover:opacity-90"
+	            />
+	          </Link>
+	          <div>
+	            <h1 className="text-3xl font-bold mb-1 text-white drop-shadow">Benvenuto, {user.nickname}!</h1>
+	            <p className="text-lg text-gray-100">Qui puoi gestire i tuoi tornei e partecipare a quelli esistenti.</p>
+	          </div>
+	        </div>
         <div className="relative grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
           <div className="bg-gray-100 rounded-lg p-3 shadow-inner">
             <div className="text-gray-500">AVG</div>
@@ -306,11 +577,11 @@ function Dashboard({ user }) {
           </div>
         </div>
       </div>
-      {/* Leaderboard */}
-      {/* Tornei e Match affiancati */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Sezione tornei attivi */}
-        <div className="bg-gray-100 p-4 rounded-lg shadow-md relative">
+	      {/* Match singoli, tornei, chat e utenti online */}
+	      <div className="grid grid-cols-1 md:grid-cols-[4fr_5fr_1fr] gap-4">
+	        <div className="flex flex-col gap-4">
+	          {/* Sezione tornei attivi */}
+	          <div className="bg-gray-100 p-4 rounded-lg shadow-md relative order-2">
           <div className="absolute -right-4 -top-4">
             <button
               onClick={handleCreateTournament}
@@ -322,10 +593,10 @@ function Dashboard({ user }) {
           </div>
           <h2 className="text-xl font-bold mb-4">Tornei Attivi</h2>
           {error && <p className="text-red-500">{error}</p>}
-          {tournaments.length > 0 ? (
-            <ul className="space-y-4">
-              {tournaments.map((tournament) => (
-                <li
+	          {tournaments.length > 0 ? (
+	            <ul className="space-y-4 md:space-y-0 md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-4">
+	              {tournaments.map((tournament) => (
+	                <li
                   key={tournament.id}
                   className="bg-white p-4 rounded-lg shadow-md hover:shadow-lg transition"
                 >
@@ -352,8 +623,8 @@ function Dashboard({ user }) {
             <p className="text-gray-600">Nessun torneo attivo al momento.</p>
           )}
         </div>
-        {/* Match singoli */}
-        <div className="bg-gray-100 p-4 rounded-lg shadow-md relative">
+          {/* Match singoli */}
+          <div className="bg-gray-100 p-4 rounded-lg shadow-md relative order-1">
           <div className="absolute -right-4 -top-4">
             <button
               onClick={() => navigate('/single-match/create')}
@@ -364,18 +635,20 @@ function Dashboard({ user }) {
             </button>
           </div>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold">Match Singoli Pubblicati</h2>
+            <h2 className="text-xl font-bold">
+              Partite libere <span className="text-sm font-normal text-gray-500">(match singoli pubblicati)</span>
+            </h2>
             <button
               className="text-sm text-blue-600 underline"
               onClick={fetchMatches}
             >
               Aggiorna
             </button>
-          </div>
-          <ul>
-            {singleMatches.length === 0 && (
-              <li className="text-gray-600">Nessun match singolo pubblicato.</li>
-            )}
+	          </div>
+		          <ul className="space-y-2 md:space-y-0 md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-3">
+	            {singleMatches.length === 0 && (
+	              <li className="text-gray-600 md:col-span-full">Nessun match singolo pubblicato.</li>
+	            )}
             {singleMatches.map(match => {
               const status = match.status || 'postata_in_attesa';
               const playerRoles = match.playerRoles || {};
@@ -402,10 +675,10 @@ function Dashboard({ user }) {
                 in_corso: 'In corso',
                 conclusa: 'Conclusa'
               })[status] || status;
-              return (
-                <li key={match.id} className="py-2 border-b">
-                <div>
-                  <span className="font-semibold">Stanza:</span> {match.roomName}<br />
+	              return (
+	                <li key={match.id} className="py-2 border-b md:border-b-0 md:border md:border-gray-200 md:bg-white md:rounded-lg md:p-3 md:shadow-sm">
+	                <div>
+	                  <span className="font-semibold">Stanza:</span> {match.roomName}<br />
                   <span className="font-semibold">Creatore:</span> {match.creator}<br />
                   <span className="font-semibold">Max iscritti:</span> {match.maxPlayers}<br />
                   <span className="font-semibold">Stato:</span> {statusLabel}
@@ -477,40 +750,80 @@ function Dashboard({ user }) {
               );
             })}
           </ul>
-        </div>
-      </div>
-      {/* Chat pubblica dashboard - pannello orizzontale */}
-      <div className="w-full bg-gray-100 p-4 rounded-lg shadow-md">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-bold">Chat pubblica</h2>
-          <span className="text-xs text-gray-500">Dashboard</span>
-        </div>
-        <div className="h-64 overflow-y-auto bg-white rounded border border-gray-200 p-2 space-y-2 text-sm">
-          {chatMessages.length === 0 && <div className="text-gray-500">Nessun messaggio.</div>}
-          {chatMessages.map((m, idx) => (
-            <div key={idx} className="leading-tight">
-              <span className="font-semibold text-gray-800">{m.nickname}</span>{' '}
-              <span className="text-gray-400 text-[11px]">{new Date(m.timestamp || Date.now()).toLocaleTimeString()}</span>
-              <div className="text-gray-700 break-words">{m.message}</div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={chatInput}
-            onChange={e => setChatInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') sendChatMessage(); }}
-            className="flex-1 border rounded px-3 py-2"
-            placeholder="Scrivi un messaggio..."
-          />
-          <button
-            onClick={sendChatMessage}
-            className="bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-2 rounded"
-          >
-            Invia
-          </button>
-        </div>
-      </div>
+	          </div>
+	        </div>
+		        <ChatPanel
+		          className="hidden md:flex min-h-[420px]"
+		          messageBoxClassName="flex-1 min-h-0 overflow-y-auto bg-white rounded border border-gray-200 p-2 space-y-2 text-sm"
+		          inputRef={desktopChatInputRef}
+		          activeChatLabel={activeChatLabel}
+		          chatTab={chatTab}
+		          setChatTab={setChatTab}
+		          pmTabs={pmTabs}
+		          pmThreads={pmThreads}
+		          systemUnread={systemUnread}
+		          openPm={openPm}
+		          closePm={closePm}
+		          focusChatInput={focusChatInput}
+		          activePm={activePm}
+		          userNickname={user.nickname}
+		          activeChatMessages={activeChatMessages}
+		          chatInput={chatInput}
+		          setChatInput={setChatInput}
+		          sendChatMessage={sendChatMessage}
+		        />
+	        <div className="hidden md:flex flex-col bg-gray-100 p-3 rounded-lg shadow-md">
+	          <div className="flex items-center justify-between mb-2">
+	            <h2 className="text-sm font-bold">Online</h2>
+	            <button
+	              className="text-xs text-blue-600 underline"
+	              onClick={fetchOnlineUsers}
+	              title="Aggiorna"
+	            >
+	              Aggiorna
+	            </button>
+	          </div>
+		          <ul className="flex-1 min-h-0 overflow-y-auto text-xs">
+		            {onlineUsers.length === 0 && <li className="text-gray-500">—</li>}
+		            {onlineUsers.map(u => {
+		              const isSelf = u.nickname === user.nickname;
+		              return (
+		                <li key={u.nickname} className="py-1 border-b last:border-b-0 break-words">
+		                  <button
+		                    type="button"
+		                    disabled={isSelf}
+		                    onClick={() => openPm(u.nickname)}
+		                    className={`w-full text-left ${isSelf ? 'text-gray-400 cursor-not-allowed' : 'text-gray-700 hover:underline'}`}
+		                  >
+		                    {u.nickname}{isSelf ? ' (tu)' : ''}
+		                  </button>
+		                </li>
+		              );
+		            })}
+		          </ul>
+		        </div>
+	      </div>
+	      {/* Chat mobile */}
+	      <ChatPanel
+	        className="w-full md:hidden"
+	        messageBoxClassName="h-64 overflow-y-auto bg-white rounded border border-gray-200 p-2 space-y-2 text-sm"
+	        inputRef={mobileChatInputRef}
+	        activeChatLabel={activeChatLabel}
+	        chatTab={chatTab}
+	        setChatTab={setChatTab}
+	        pmTabs={pmTabs}
+	        pmThreads={pmThreads}
+	        systemUnread={systemUnread}
+	        openPm={openPm}
+	        closePm={closePm}
+	        focusChatInput={focusChatInput}
+	        activePm={activePm}
+	        userNickname={user.nickname}
+	        activeChatMessages={activeChatMessages}
+	        chatInput={chatInput}
+	        setChatInput={setChatInput}
+	        sendChatMessage={sendChatMessage}
+	      />
       {/* Leaderboard spostata dopo la chat */}
       <div className="w-full bg-gray-100 p-4 rounded-lg shadow-md">
         <div className="flex items-center justify-between mb-3">
@@ -582,12 +895,12 @@ function Dashboard({ user }) {
           ))}
         </ul>
       </div>
-      {/* Sezione utenti online (compatta, on-demand) */}
-      <div className="fixed right-4 bottom-4">
-        <button
-          className="bg-gray-800 text-white rounded-full p-3 shadow-lg hover:bg-gray-700"
-          onClick={() => {
-            const next = !showOnline;
+	      {/* Sezione utenti online (compatta, on-demand) */}
+	      <div className="fixed right-4 bottom-4 md:hidden">
+	        <button
+	          className="bg-gray-800 text-white rounded-full p-3 shadow-lg hover:bg-gray-700"
+	          onClick={() => {
+	            const next = !showOnline;
             setShowOnline(next);
             if (next) fetchOnlineUsers();
           }}
@@ -606,17 +919,30 @@ function Dashboard({ user }) {
                 Aggiorna
               </button>
             </div>
-            <ul className="max-h-64 overflow-y-auto text-sm">
-              {onlineUsers.length === 0 && <li className="text-gray-500">Nessuno online.</li>}
-              {onlineUsers.map(u => (
-                <li key={u.nickname} className="py-1 border-b last:border-b-0 text-gray-700">
-                  {u.nickname}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
+	            <ul className="max-h-64 overflow-y-auto text-sm">
+	              {onlineUsers.length === 0 && <li className="text-gray-500">Nessuno online.</li>}
+	              {onlineUsers.map(u => {
+	                const isSelf = u.nickname === user.nickname;
+	                return (
+	                  <li key={u.nickname} className="py-1 border-b last:border-b-0">
+	                    <button
+	                      type="button"
+	                      disabled={isSelf}
+	                      onClick={() => {
+	                        setShowOnline(false);
+	                        openPm(u.nickname);
+	                      }}
+	                      className={`w-full text-left ${isSelf ? 'text-gray-400 cursor-not-allowed' : 'text-gray-700 hover:underline'}`}
+	                    >
+	                      {u.nickname}{isSelf ? ' (tu)' : ''}
+	                    </button>
+	                  </li>
+	                );
+	              })}
+	            </ul>
+	          </div>
+	        )}
+	      </div>
     </div>
   );
 }

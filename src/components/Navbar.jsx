@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 
 function Navbar({ user, onLogout }) {
+  const location = useLocation();
   const navigate = useNavigate();
   const logoSrc = import.meta.env.BASE_URL
     ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}/images/scritta.png`
@@ -10,6 +11,7 @@ function Navbar({ user, onLogout }) {
   const API_URL = import.meta.env.VITE_API_URL;
   const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
   const baseUrl = import.meta.env.BASE_URL ? import.meta.env.BASE_URL.replace(/\/$/, '') : '';
+  const isDashboard = location.pathname === '/dashboard';
 
   const [showOnline, setShowOnline] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState([]);
@@ -58,36 +60,38 @@ function Navbar({ user, onLogout }) {
 
         {/* Login/Logout */}
         <div className="flex items-center space-x-4">
-          <div className="relative">
-            <button
-              className="bg-gray-800 hover:bg-gray-700 text-white rounded-full w-10 h-10 flex items-center justify-center shadow"
-              onClick={() => setShowOnline(prev => !prev)}
-              title="Utenti online"
-            >
-              👥
-            </button>
-            {showOnline && (
-              <div className="absolute right-0 mt-2 w-64 bg-white text-gray-800 rounded shadow-lg border p-3 z-50">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-semibold text-sm">Utenti online</span>
-                  <button
-                    className="text-xs text-blue-600 hover:underline"
-                    onClick={fetchOnlineUsers}
-                  >
-                    Aggiorna
-                  </button>
+          {!isDashboard && (
+            <div className="relative">
+              <button
+                className="bg-gray-800 hover:bg-gray-700 text-white rounded-full w-10 h-10 flex items-center justify-center shadow"
+                onClick={() => setShowOnline(prev => !prev)}
+                title="Utenti online"
+              >
+                👥
+              </button>
+              {showOnline && (
+                <div className="absolute right-0 mt-2 w-64 bg-white text-gray-800 rounded shadow-lg border p-3 z-50">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-semibold text-sm">Utenti online</span>
+                    <button
+                      className="text-xs text-blue-600 hover:underline"
+                      onClick={fetchOnlineUsers}
+                    >
+                      Aggiorna
+                    </button>
+                  </div>
+                  <ul className="max-h-64 overflow-y-auto text-sm">
+                    {onlineUsers.length === 0 && <li className="text-gray-500">Nessuno online.</li>}
+                    {onlineUsers.map(u => (
+                      <li key={u.nickname} className="py-1 border-b last:border-b-0 text-gray-700">
+                        {u.nickname}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <ul className="max-h-64 overflow-y-auto text-sm">
-                  {onlineUsers.length === 0 && <li className="text-gray-500">Nessuno online.</li>}
-                  {onlineUsers.map(u => (
-                    <li key={u.nickname} className="py-1 border-b last:border-b-0 text-gray-700">
-                      {u.nickname}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
           {user ? (
             <>
               <span className="text-sm hidden md:inline">

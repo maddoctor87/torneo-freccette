@@ -31,6 +31,10 @@ function App() {
     if (token && !isTokenValid(token)) {
       localStorage.removeItem('token');
       setUser(null);
+      try {
+        socket.disconnect();
+        socket.connect();
+      } catch { /* ignore */ }
       navigate('/', { replace: true });
       return;
     }
@@ -56,9 +60,13 @@ function App() {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!isTokenValid(token)) {
-      if (token) localStorage.removeItem('token');
+    if (token && !isTokenValid(token)) {
+      localStorage.removeItem('token');
       if (user) setUser(null);
+      try {
+        socket.disconnect();
+        socket.connect();
+      } catch { /* ignore */ }
       const isPublicRoute =
         location.pathname === '/' ||
         location.pathname === '/login' ||
@@ -70,15 +78,13 @@ function App() {
     }
   }, [location.pathname, navigate, user]);
 
-  // Comunica al server che l'utente è online ogni volta che cambia user
-  useEffect(() => {
-    if (user && user.nickname) {
-      socket.emit('user-online', { nickname: user.nickname });
-    }
-  }, [user]);
-
   // Funzione da passare a LoginForm e RegisterForm
   const handleLogin = (userData) => {
+    // Assicura che la socket riparta con il token aggiornato (login appena avvenuto)
+    try {
+      socket.disconnect();
+      socket.connect();
+    } catch { /* ignore */ }
     // Dopo il login, ricarica il profilo completo
     fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me`).then(async res => {
       if (res.ok) {
@@ -93,6 +99,11 @@ function App() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     setUser(null);
+    // Riconnette come guest (senza token) per supportare pagine pubbliche / local mode
+    try {
+      socket.disconnect();
+      socket.connect();
+    } catch { /* ignore */ }
   };
 
   return (

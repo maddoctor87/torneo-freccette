@@ -49,12 +49,124 @@ const publishedMatches = []; // [{ id, roomName, creator, maxPlayers, createdAt,
 const completedMatches = []; // [{ id, roomName, creator, winner, legs, finishedAt }]
 const rooms = {};
 const dashboardChat = []; // { nickname, message, timestamp }
+const dashboardSystem = []; // { type, nickname, message, timestamp }
+const privateChats = new Map(); // key => [{ from, to, message, timestamp }]
+const onlineSocketsByUserId = new Map(); // userId => Set(socketId)
+const onlineUsersByUserId = new Set(); // userId => true (debounced presence)
+const offlineTimersByUserId = new Map(); // userId => Timeout
+const lastLoginNotifyAtByUserId = new Map(); // userId => epoch ms
 let storageDb;
 let usersDb;
 let ioGlobal;
 
 const LOG_WRITE_DEBOUNCE_MS = 150;
 const pendingLogWrites = new Map();
+
+const PM_MAX_MESSAGE_LEN = 300;
+const PM_MAX_HISTORY = 200;
+const PM_HISTORY_SLICE = 50;
+
+const OFFLINE_GRACE_MS_RAW = Number.parseInt(process.env.ONLINE_OFFLINE_GRACE_MS || '12000', 10);
+const LOGIN_NOTIFY_COOLDOWN_MS_RAW = Number.parseInt(process.env.LOGIN_NOTIFY_COOLDOWN_MS || '120000', 10);
+const LOGIN_NOTIFY_STARTUP_SUPPRESS_MS_RAW = Number.parseInt(process.env.LOGIN_NOTIFY_STARTUP_SUPPRESS_MS || '0', 10);
+const OFFLINE_GRACE_MS = Number.isFinite(OFFLINE_GRACE_MS_RAW) ? OFFLINE_GRACE_MS_RAW : 12000;
+const LOGIN_NOTIFY_COOLDOWN_MS = Number.isFinite(LOGIN_NOTIFY_COOLDOWN_MS_RAW) ? LOGIN_NOTIFY_COOLDOWN_MS_RAW : 120000;
+const LOGIN_NOTIFY_STARTUP_SUPPRESS_MS = Number.isFinite(LOGIN_NOTIFY_STARTUP_SUPPRESS_MS_RAW) ? LOGIN_NOTIFY_STARTUP_SUPPRESS_MS_RAW : 5000;
+const startedAt = Date.now();
+
+function normalizeNickname(value) {
+  return typeof value === 'string' ? value.trim().slice(0, 50) : '';
+}
+
+function pmKey(a, b) {
+  const aa = normalizeNickname(a);
+  const bb = normalizeNickname(b);
+  return [aa, bb].sort((x, y) => x.localeCompare(y)).join('|');
+}
+
+function setUserOnlineInDb(userId, online, done) {
+  if (!usersDb || userId === null || userId === undefined) return;
+  usersDb.run('UPDATE users SET online = ? WHERE id = ?', [online ? 1 : 0, userId], (err) => {
+    if (err) {
+      console.warn('Errore aggiornamento online users:', err.message);
+    }
+    if (typeof done === 'function') done();
+  });
+}
+
+function emitDashboardSystem(entry) {
+  if (!entry || typeof entry !== 'object') return;
+  dashboardSystem.push(entry);
+  if (dashboardSystem.length > 200) dashboardSystem.splice(0, dashboardSystem.length - 200);
+  ioGlobal?.to('dashboard-chat').emit('dashboard-system-message', entry);
+}
+
+function cancelOfflineTimer(userId) {
+  const key = String(userId);
+  const timer = offlineTimersByUserId.get(key);
+  if (!timer) return;
+  clearTimeout(timer);
+  offlineTimersByUserId.delete(key);
+}
+
+function scheduleUserOffline(userId) {
+  const key = String(userId);
+  if (!onlineUsersByUserId.has(key)) return;
+  if (offlineTimersByUserId.has(key)) return;
+  const timer = setTimeout(() => {
+    offlineTimersByUserId.delete(key);
+    const sockets = onlineSocketsByUserId.get(key);
+    if (sockets && sockets.size > 0) return;
+    onlineSocketsByUserId.delete(key);
+    onlineUsersByUserId.delete(key);
+    setUserOnlineInDb(userId, false, () => ioGlobal?.emit('online-users-updated'));
+  }, OFFLINE_GRACE_MS);
+  offlineTimersByUserId.set(key, timer);
+}
+
+function maybeNotifyLogin(userId, nickname) {
+  const key = String(userId);
+  const safeNick = normalizeNickname(nickname);
+  if (!safeNick) return;
+  const now = Date.now();
+  if (now - startedAt < LOGIN_NOTIFY_STARTUP_SUPPRESS_MS) return;
+  const last = lastLoginNotifyAtByUserId.get(key) || 0;
+  if (now - last < LOGIN_NOTIFY_COOLDOWN_MS) return;
+  lastLoginNotifyAtByUserId.set(key, now);
+  emitDashboardSystem({
+    type: 'login',
+    nickname: safeNick,
+    message: `${safeNick} è entrato`,
+    timestamp: new Date().toISOString()
+  });
+}
+
+function registerOnlineSocket(userId, socketId, nickname) {
+  const key = String(userId);
+  cancelOfflineTimer(userId);
+  const existing = onlineSocketsByUserId.get(key) || new Set();
+  const wasEmpty = existing.size === 0;
+  const wasOffline = !onlineUsersByUserId.has(key);
+  existing.add(socketId);
+  onlineSocketsByUserId.set(key, existing);
+  // Mantieni il DB coerente: al primo socket attivo, segna online anche se "debounced-online".
+  if (wasEmpty) setUserOnlineInDb(userId, true, () => ioGlobal?.emit('online-users-updated'));
+  if (wasOffline) {
+    onlineUsersByUserId.add(key);
+    maybeNotifyLogin(userId, nickname);
+  }
+}
+
+function unregisterOnlineSocket(userId, socketId) {
+  const key = String(userId);
+  const existing = onlineSocketsByUserId.get(key);
+  if (!existing) return;
+  existing.delete(socketId);
+  if (existing.size === 0) {
+    onlineSocketsByUserId.delete(key);
+    scheduleUserOffline(userId);
+  }
+}
 
 // Utility per normalizzare record (identità per payload in memoria)
 const mapRowLike = (row) => row;
@@ -94,6 +206,9 @@ storageDb.serialize(() => {
   // DB utenti per rating
   usersDb = new sqlite3.Database(USERS_DB_PATH);
   usersDb.serialize(() => {
+    usersDb.run(`ALTER TABLE users ADD COLUMN online INTEGER DEFAULT 0`, () => {});
+    // Fonte di verità: se il signaling riparte, nessuna connessione è attiva → resetta online.
+    usersDb.run('UPDATE users SET online = 0', [], () => {});
     usersDb.run(
       `CREATE TABLE IF NOT EXISTS user_ratings (
         user_id INTEGER UNIQUE,
@@ -973,17 +1088,19 @@ io.use((socket, next) => {
 
 io.on('connection', (socket) => {
   console.log('Nuova connessione socket.io', socket.id);
+  const connectedUser = socket.data?.user;
+  if (connectedUser?.nickname) {
+    socket.join(`user:${connectedUser.nickname}`);
+  }
+  if (connectedUser?.id) {
+    registerOnlineSocket(connectedUser.id, socket.id, connectedUser.nickname);
+  }
 
   // Chat pubblica dashboard
   socket.on('join-dashboard-chat', ({ nickname }) => {
     socket.join('dashboard-chat');
     socket.emit('dashboard-chat-history', dashboardChat.slice(-50));
-    if (nickname) {
-      const msg = { nickname: 'system', message: `${nickname} è entrato`, timestamp: new Date().toISOString() };
-      dashboardChat.push(msg);
-      if (dashboardChat.length > 100) dashboardChat.shift();
-      io.to('dashboard-chat').emit('dashboard-chat-message', msg);
-    }
+    socket.emit('dashboard-system-history', dashboardSystem.slice(-50));
   });
 
   socket.on('dashboard-chat-message', ({ nickname, message }) => {
@@ -994,6 +1111,42 @@ io.on('connection', (socket) => {
     dashboardChat.push(entry);
     if (dashboardChat.length > 100) dashboardChat.shift();
     io.to('dashboard-chat').emit('dashboard-chat-message', entry);
+  });
+
+  // Chat privata (PM) tra utenti autenticati
+  socket.on('pm-join', ({ with: peerNickname }) => {
+    const authUser = socket.data?.user;
+    if (!authUser?.nickname) {
+      socket.emit('pm-error', { error: 'Autenticazione richiesta.' });
+      return;
+    }
+    const peer = normalizeNickname(peerNickname);
+    if (!peer || peer === authUser.nickname) return;
+    const key = pmKey(authUser.nickname, peer);
+    const history = privateChats.get(key) || [];
+    socket.emit('pm-history', { with: peer, messages: history.slice(-PM_HISTORY_SLICE) });
+  });
+
+  socket.on('pm-message', ({ to, message }) => {
+    const authUser = socket.data?.user;
+    if (!authUser?.nickname) {
+      socket.emit('pm-error', { error: 'Autenticazione richiesta.' });
+      return;
+    }
+    if (!message || typeof message !== 'string') return;
+    const trimmed = message.trim().slice(0, PM_MAX_MESSAGE_LEN);
+    if (!trimmed) return;
+    const toNick = normalizeNickname(to);
+    if (!toNick || toNick === authUser.nickname) return;
+    const entry = { from: authUser.nickname, to: toNick, message: trimmed, timestamp: new Date().toISOString() };
+    const key = pmKey(entry.from, entry.to);
+    const history = privateChats.get(key) || [];
+    history.push(entry);
+    if (history.length > PM_MAX_HISTORY) history.splice(0, history.length - PM_MAX_HISTORY);
+    privateChats.set(key, history);
+
+    io.to(`user:${entry.from}`).emit('pm-message', entry);
+    io.to(`user:${entry.to}`).emit('pm-message', entry);
   });
 
   socket.on('join', ({ room, role, nickname, playMode }) => {
@@ -1766,6 +1919,10 @@ socket.on('signal', ({ room, data }) => {
 
   socket.on('disconnect', () => {
     const { room, role, nickname } = socket.data || {};
+    const userId = socket.data?.user?.id;
+    if (userId) {
+      unregisterOnlineSocket(userId, socket.id);
+    }
     if (room && rooms[room]) {
       // Remove live presence tracking
       if (rooms[room].connected) {
