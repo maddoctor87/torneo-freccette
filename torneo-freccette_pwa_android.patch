@@ -1,0 +1,107 @@
+diff --git a/index.html b/index.html
+index b898356..4dafc9c 100644
+--- a/index.html
++++ b/index.html
+@@ -3,6 +3,9 @@
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <meta name="theme-color" content="#000000" />
++    <link rel="apple-touch-icon" href="/freccette/logo192.png" />
++    <link rel="manifest" href="/freccette/manifest.webmanifest" />
+     <title>Torneo Freccette</title>
+   </head>
+   <body>
+diff --git a/package.json b/package.json
+index 2b64e71..1a2ae50 100644
+--- a/package.json
++++ b/package.json
+@@ -61,6 +61,7 @@
+     "autoprefixer": "^10.4.21",
+     "postcss": "^8.5.3",
+     "tailwindcss": "^3.4.17",
+-    "vite": "^6.3.5"
++    "vite": "^6.3.5",
++    "vite-plugin-pwa": "^0.21.1"
+   }
+ }
+diff --git a/src/main.jsx b/src/main.jsx
+index cf36b34..14f8294 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -1,9 +1,16 @@
+ import React from 'react';
+ import ReactDOM from 'react-dom/client';
+ import { BrowserRouter } from 'react-router-dom';
++import { registerSW } from 'virtual:pwa-register';
+ import App from './App';
+ import './index.css';
+ 
++// PWA (Android installability): service worker registration.
++// With registerType: 'autoUpdate', updates are fetched in background.
++registerSW({
++  immediate: true,
++});
++
+ ReactDOM.createRoot(document.getElementById('root')).render(
+   <React.StrictMode>
+     <BrowserRouter basename={import.meta.env.BASE_URL}>
+diff --git a/vite.config.js b/vite.config.js
+index 034e549..bff59b9 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -1,7 +1,53 @@
+ import { defineConfig } from 'vite'
+ import react from '@vitejs/plugin-react'
++import { VitePWA } from 'vite-plugin-pwa'
+ 
+ export default defineConfig({
+   base: '/freccette/',
+-  plugins: [react()],
++  plugins: [
++    react(),
++    VitePWA({
++      // Keep installability stable on Android/Chrome.
++      registerType: 'autoUpdate',
++      // Serve SW and manifest under the same base scope.
++      scope: '/freccette/',
++      // Assets that already live in /public.
++      includeAssets: [
++        'favicon.ico',
++        'robots.txt',
++        'logo192.png',
++        'logo512.png',
++        'vittoria.png',
++        'sconfitta.png',
++      ],
++      manifest: {
++        name: 'Torneo Freccette',
++        short_name: 'Freccette',
++        description: 'Torneo Freccette – match singoli, tornei e allenamenti',
++        start_url: '/freccette/',
++        scope: '/freccette/',
++        display: 'standalone',
++        background_color: '#ffffff',
++        theme_color: '#000000',
++        icons: [
++          {
++            src: 'logo192.png',
++            sizes: '192x192',
++            type: 'image/png',
++          },
++          {
++            src: 'logo512.png',
++            sizes: '512x512',
++            type: 'image/png',
++          },
++          {
++            src: 'logo512.png',
++            sizes: '512x512',
++            type: 'image/png',
++            purpose: 'any maskable',
++          },
++        ],
++      },
++    }),
++  ],
+ })

@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { isTokenValid } from '../utils/authToken';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
+import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
 import {
   DEFAULT_FINISH_RULE,
   DEFAULT_GAME_TYPE,
@@ -14,6 +15,7 @@ import {
   getDefaultInRule
 } from '../../lib/gameRules.js';
 
+const SIGNALING_URL = resolveSignalingUrl();
 const STUN_SERVERS = getIceServers();
 const ICE_POLICY = getIcePolicy();
 import checkoutTable from '../data/checkoutTable.json';

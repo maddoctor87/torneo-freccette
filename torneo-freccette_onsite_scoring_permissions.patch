@@ -1,0 +1,202 @@
+diff --git a/server/video-signaling.js b/server/video-signaling.js
+index 80a5b1e..9cf19f2 100644
+--- a/server/video-signaling.js
++++ b/server/video-signaling.js
+@@ -242,6 +242,21 @@ function normalizePlayers(state) {
+   return state.players || [];
+ }
+ 
++function isLocalRoom(state) {
++  const mode = state?.settings?.playMode || state?.playMode || null;
++  return mode === 'local';
++}
++
++function hasAssignedReferee(state) {
++  return !!state?.playerRoles?.arbitro;
++}
++
++function isOnsiteController(state, nickname) {
++  if (!nickname) return false;
++  const referee = state?.playerRoles?.arbitro;
++  return nickname === state?.creator || (referee && nickname === referee);
++}
++
+ function ensureTurnBuffer(state, player) {
+   if (!state) return;
+   if (state.turnBuffer && state.turnBuffer.player === player) return;
+@@ -868,6 +883,7 @@ io.on('connection', (socket) => {
+     const maxPlayers = roomState.maxPlayers || roomState.settings?.maxPlayers || 2;
+     const alreadyPlayer1 = playerRoles.player1 === effectiveNickname;
+     const alreadyPlayer2 = playerRoles.player2 === effectiveNickname;
++    const alreadyArbitro = playerRoles.arbitro === effectiveNickname;
+     const playersCount = roomState.players?.length || 0;
+ 
+     let resolvedRole = role;
+@@ -884,12 +900,21 @@ io.on('connection', (socket) => {
+           resolvedRole = 'spettatore';
+         }
+       }
++    } else if (role === 'arbitro') {
++      // Consenti un solo arbitro per stanza.
++      // Se esiste gia', chi prova ad entrare come arbitro diventa spettatore.
++      if (playerRoles.player1 === effectiveNickname || playerRoles.player2 === effectiveNickname) {
++        resolvedRole = 'spettatore';
++      } else if (playerRoles.arbitro && !alreadyArbitro) {
++        resolvedRole = 'spettatore';
++      }
+     }
+ 
+     socket.join(room);
+     socket.data = { room, role: resolvedRole, nickname: effectiveNickname, user: authUser };
+     roomState.playerRoles = playerRoles;
+     const isPrivilegedResolved = resolvedRole === 'player1' || resolvedRole === 'player2' || resolvedRole === 'arbitro';
++    const isPlayerResolved = resolvedRole === 'player1' || resolvedRole === 'player2';
+ 
+     if (resolvedRole === 'player1') {
+       if (!roomState.creator) roomState.creator = effectiveNickname;
+@@ -898,9 +923,15 @@ io.on('connection', (socket) => {
+       if (!playerRoles.player2 || playerRoles.player2 === effectiveNickname) {
+         playerRoles.player2 = effectiveNickname;
+       }
++    } else if (resolvedRole === 'arbitro') {
++      // Arbitro (solo per on-site/local): non deve entrare nella lista "players" (turn order).
++      // Rimane comunque nella stanza e riceve tutti gli eventi.
++      if (!playerRoles.arbitro || playerRoles.arbitro === effectiveNickname) {
++        playerRoles.arbitro = effectiveNickname;
++      }
+     }
+ 
+-    if (isPrivilegedResolved) {
++    if (isPlayerResolved) {
+       const ordered = [];
+       if (playerRoles.player1) ordered.push(playerRoles.player1);
+       if (playerRoles.player2 && playerRoles.player2 !== playerRoles.player1) ordered.push(playerRoles.player2);
+@@ -911,6 +942,11 @@ io.on('connection', (socket) => {
+     } else {
+       if (!roomState.spettatori.includes(socket.id)) roomState.spettatori.push(socket.id);
+     }
++
++    // Hardening: evita che "arbitro" finisca nella lista players (turn order) per errori passati.
++    if (roomState.playerRoles?.arbitro && Array.isArray(roomState.players)) {
++      roomState.players = roomState.players.filter(p => p !== roomState.playerRoles.arbitro);
++    }
+     io.to(room).emit('players-updated', { players: roomState.players, playerRoles: roomState.playerRoles });
+     updatePublishedCount(room);
+     persistRoomState(room);
+@@ -1072,6 +1108,26 @@ io.on('connection', (socket) => {
+     const roomState = rooms[room];
+     if (!roomState) return;
+     if (roomState.matchEnded) return;
++
++    // --- On-site/local only: enforce who can write scores ---
++    // Online matches remain unchanged.
++    if (isLocalRoom(roomState)) {
++      const requester = socket.data?.nickname;
++      const hasRef = hasAssignedReferee(roomState);
++      const isController = isOnsiteController(roomState, requester);
++      if (!isController) {
++        if (hasRef) {
++          socket.emit('score-rejected', { message: 'Solo creatore o arbitro possono segnare in modalita on-site.', currentTurn: roomState.currentTurn });
++          return;
++        }
++        // Fallback: senza arbitro, ogni player puo' segnare solo per se stesso.
++        if (!requester || requester !== player) {
++          socket.emit('score-rejected', { message: 'Puoi segnare solo per il tuo giocatore (modalita on-site senza arbitro).', currentTurn: roomState.currentTurn });
++          return;
++        }
++      }
++    }
++
+     const orderedPlayers = normalizePlayers(roomState);
+     const playerIndex = orderedPlayers.indexOf(player);
+     if (playerIndex === -1) return;
+@@ -1278,11 +1334,31 @@ io.on('connection', (socket) => {
+     if (!state || state.matchEnded) return;
+     const orderedPlayers = normalizePlayers(state);
+     const currentPlayer = orderedPlayers[state.currentTurn];
+-    const requester = player || socket.data?.nickname;
+-    if (!currentPlayer || requester !== currentPlayer) {
+-      socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
+-      return;
++
++    // --- On-site/local only: enforce permissions (creator/referee) or self (no referee) ---
++    if (isLocalRoom(state)) {
++      const requester = socket.data?.nickname;
++      const hasRef = hasAssignedReferee(state);
++      const isController = isOnsiteController(state, requester);
++      if (!isController) {
++        if (hasRef) {
++          socket.emit('undo-rejected', { message: 'Solo creatore o arbitro possono annullare (modalita on-site).' });
++          return;
++        }
++        if (!currentPlayer || requester !== currentPlayer) {
++          socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
++          return;
++        }
++      }
++    } else {
++      // Online behaviour (unchanged)
++      const requester = player || socket.data?.nickname;
++      if (!currentPlayer || requester !== currentPlayer) {
++        socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
++        return;
++      }
+     }
++
+     if (!state.turnBuffer || state.turnBuffer.player !== currentPlayer) {
+       socket.emit('undo-rejected', { message: 'Nessun lancio da annullare.' });
+       return;
+@@ -1319,6 +1395,26 @@ io.on('connection', (socket) => {
+     const state = rooms[room];
+     if (!state) return;
+     if (state.matchEnded) return;
++
++    // --- On-site/local only: only creator/referee, or self (no referee) ---
++    if (isLocalRoom(state)) {
++      const requester = socket.data?.nickname;
++      const hasRef = hasAssignedReferee(state);
++      const isController = isOnsiteController(state, requester);
++      if (!isController) {
++        if (hasRef) {
++          socket.emit('turn-rejected', { message: 'Solo creatore o arbitro possono cambiare turno (modalita on-site).' });
++          return;
++        }
++        const orderedPlayers = normalizePlayers(state);
++        const currentPlayer = orderedPlayers?.[state.currentTurn];
++        if (!currentPlayer || requester !== currentPlayer) {
++          socket.emit('turn-rejected', { message: 'Non è il tuo turno.' });
++          return;
++        }
++      }
++    }
++
+     const orderedPlayers = normalizePlayers(state);
+     const totalPlayers = orderedPlayers.length;
+     let nextTurn = Number.isFinite(currentTurn) ? currentTurn : NaN;
+@@ -1340,6 +1436,26 @@ io.on('connection', (socket) => {
+   socket.on('undo-turn', ({ room }) => {
+     const state = rooms[room];
+     if (!state || state.matchEnded) return;
++
++    // --- On-site/local only: only creator/referee, or self (no referee) ---
++    if (isLocalRoom(state)) {
++      const requester = socket.data?.nickname;
++      const hasRef = hasAssignedReferee(state);
++      const isController = isOnsiteController(state, requester);
++      if (!isController) {
++        if (hasRef) {
++          socket.emit('undo-rejected', { message: 'Solo creatore o arbitro possono annullare il turno (modalita on-site).' });
++          return;
++        }
++        const orderedPlayers = normalizePlayers(state);
++        const currentPlayer = orderedPlayers?.[state.currentTurn];
++        if (!currentPlayer || requester !== currentPlayer) {
++          socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
++          return;
++        }
++      }
++    }
++
+     if (!state.log || !Array.isArray(state.log.turns) || state.log.turns.length === 0) {
+       socket.emit('undo-rejected', { message: 'Nessun turno da annullare.' });
+       return;

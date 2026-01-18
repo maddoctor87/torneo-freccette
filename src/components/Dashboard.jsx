@@ -1,10 +1,12 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { signalingSocket as socket } from '../services/signalingSocket';
 import { isTokenValid } from '../utils/authToken';
-import React, { useCallback, useEffect, useState } from 'react';
+import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 const API_URL = import.meta.env.VITE_API_URL;
 const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`; // endpoint protetti sotto /api
+const SIGNALING_URL = resolveSignalingUrl();
 function Dashboard({ user }) {
   const [tournaments, setTournaments] = useState([]);
   const [error, setError] = useState('');
@@ -17,6 +19,13 @@ function Dashboard({ user }) {
   const [leaderboard, setLeaderboard] = useState({ sr301: [], sr501: [], overall: [] });
   const [profileDetails, setProfileDetails] = useState(null);
   const navigate = useNavigate();
+  const matchFetchRef = useRef({
+    inFlight: false,
+    pending: false,
+    debounceId: null,
+    controller: null,
+    unmounted: false
+  });
   const playerAvg = profileDetails?.stats?.avg?.toFixed?.(1) ?? 'N/D';
   const playerRank = profileDetails?.rating?.rankOverall ?? 'N/D';
   const bannerUrl = profileDetails?.profileBanner || `${import.meta.env.BASE_URL?.replace(/\/$/, '') || ''}/images/banner/darts_banner_1.png`;
@@ -87,36 +96,77 @@ function Dashboard({ user }) {
   };
 
   const fetchMatches = useCallback(async () => {
+    const state = matchFetchRef.current;
+    if (state.unmounted) return;
+    if (state.inFlight) {
+      state.pending = true;
+      return;
+    }
+    state.inFlight = true;
+    state.pending = false;
+    if (state.controller) {
+      state.controller.abort();
+    }
+    const controller = new AbortController();
+    state.controller = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches`);
+      const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches`, { signal: controller.signal });
       if (!response.ok) throw new Error('Errore durante il recupero dei match singoli.');
       const contentType = response.headers.get('content-type');
       if (!contentType || !contentType.includes('application/json')) throw new Error('Risposta non valida dal server (non JSON).');
       const data = await response.json();
       setSingleMatches(data);
     } catch (err) {
-      setError(err.message);
+      if (err?.name !== 'AbortError') setError(err.message);
     }
     try {
-      const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches/completed`);
+      const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches/completed`, { signal: controller.signal });
       if (!response.ok) throw new Error('Errore durante il recupero dei match conclusi.');
       const contentType = response.headers.get('content-type');
       if (!contentType || !contentType.includes('application/json')) throw new Error('Risposta non valida dal server (non JSON).');
       const data = await response.json();
       setCompletedMatches(data);
     } catch (err) {
-      setError(err.message);
+      if (err?.name !== 'AbortError') setError(err.message);
+    } finally {
+      window.clearTimeout(timeoutId);
+      const cur = matchFetchRef.current;
+      if (cur.controller === controller) cur.controller = null;
+      cur.inFlight = false;
+      if (cur.pending && !cur.unmounted) {
+        cur.pending = false;
+        window.setTimeout(() => fetchMatches(), 0);
+      }
     }
   }, []);
 
+  const scheduleFetchMatches = useCallback(() => {
+    const state = matchFetchRef.current;
+    if (state.unmounted) return;
+    if (state.debounceId) return;
+    state.debounceId = window.setTimeout(() => {
+      state.debounceId = null;
+      fetchMatches();
+    }, 250);
+  }, [fetchMatches]);
+
   useEffect(() => {
+    matchFetchRef.current.unmounted = false;
     fetchMatches();
-    const handleUpdate = () => fetchMatches();
+    const handleUpdate = () => scheduleFetchMatches();
     socket.on('matches-updated', handleUpdate);
     return () => {
       socket.off('matches-updated', handleUpdate);
+      const state = matchFetchRef.current;
+      state.unmounted = true;
+      if (state.debounceId) window.clearTimeout(state.debounceId);
+      state.debounceId = null;
+      state.pending = false;
+      if (state.controller) state.controller.abort();
+      state.controller = null;
     };
-  }, [fetchMatches]);
+  }, [fetchMatches, scheduleFetchMatches]);
 
   // Recupera profilo esteso (rating/stats) da /api/me
   useEffect(() => {

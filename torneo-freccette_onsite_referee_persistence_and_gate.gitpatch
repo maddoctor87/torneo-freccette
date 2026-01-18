@@ -1,0 +1,100 @@
+diff --git a/server/video-signaling.js b/server/video-signaling.js
+index 80a5b1e..3def28c 100644
+--- a/server/video-signaling.js
++++ b/server/video-signaling.js
+@@ -458,6 +458,8 @@ function persistRoomState(room) {
+       legsPlayed: state.legs ? Object.values(state.legs).reduce((a, b) => a + (b || 0), 0) : 0
+     }
+   };
++  // Do not persist live socket presence map (contains transient socket ids)
++  delete payload.connected;
+   delete payload.turnBuffer;
+   delete payload.turnStartTime;
+   const livePayload = {
+@@ -871,6 +873,10 @@ io.on('connection', (socket) => {
+     const playersCount = roomState.players?.length || 0;
+ 
+     let resolvedRole = role;
++    // Safety: role 'arbitro' is only supported for on-site (local) rooms.
++    if (resolvedRole === 'arbitro' && !localMode) {
++      resolvedRole = 'spettatore';
++    }
+     if (role === 'player1') {
+       if ((roomState.creator && roomState.creator !== effectiveNickname) || (playerRoles.player1 && !alreadyPlayer1)) {
+         resolvedRole = 'spettatore';
+@@ -888,8 +894,12 @@ io.on('connection', (socket) => {
+ 
+     socket.join(room);
+     socket.data = { room, role: resolvedRole, nickname: effectiveNickname, user: authUser };
++    // Track presence by socket id (used to enforce referee presence in on-site rooms).
++    roomState.connected = roomState.connected || {};
++    roomState.connected[socket.id] = { nickname: effectiveNickname, role: resolvedRole };
+     roomState.playerRoles = playerRoles;
+-    const isPrivilegedResolved = resolvedRole === 'player1' || resolvedRole === 'player2' || resolvedRole === 'arbitro';
++    // Players list must contain only scoring participants (player1/player2).
++    const isScoringParticipant = resolvedRole === 'player1' || resolvedRole === 'player2';
+ 
+     if (resolvedRole === 'player1') {
+       if (!roomState.creator) roomState.creator = effectiveNickname;
+@@ -898,9 +908,12 @@ io.on('connection', (socket) => {
+       if (!playerRoles.player2 || playerRoles.player2 === effectiveNickname) {
+         playerRoles.player2 = effectiveNickname;
+       }
++    } else if (resolvedRole === 'arbitro') {
++      // On-site referee (must not be part of the turn order)
++      playerRoles.arbitro = effectiveNickname;
+     }
+ 
+-    if (isPrivilegedResolved) {
++    if (isScoringParticipant) {
+       const ordered = [];
+       if (playerRoles.player1) ordered.push(playerRoles.player1);
+       if (playerRoles.player2 && playerRoles.player2 !== playerRoles.player1) ordered.push(playerRoles.player2);
+@@ -909,7 +922,8 @@ io.on('connection', (socket) => {
+       if (!ordered.includes(effectiveNickname)) ordered.push(effectiveNickname);
+       roomState.players = Array.from(new Set([...ordered, ...rest]));
+     } else {
+-      if (!roomState.spettatori.includes(socket.id)) roomState.spettatori.push(socket.id);
++      // Keep spectators list for real spectators only (exclude referee)
++      if (resolvedRole === 'spettatore' && !roomState.spettatori.includes(socket.id)) roomState.spettatori.push(socket.id);
+     }
+     io.to(room).emit('players-updated', { players: roomState.players, playerRoles: roomState.playerRoles });
+     updatePublishedCount(room);
+@@ -1003,8 +1017,24 @@ io.on('connection', (socket) => {
+   });
+ 
+   socket.on('start-match', ({ room }) => {
+-    if (rooms[room]) {
+-      rooms[room].matchStarted = true;
++    const roomState = rooms[room];
++    if (roomState) {
++      // On-site: if requireReferee is enabled, the match cannot start until the referee is present.
++      const settingsMode = roomState.settings?.playMode || roomState.playMode || null;
++      const localMode = settingsMode ? settingsMode === 'local' : false;
++      if (localMode && roomState.settings?.requireReferee) {
++        const p1 = roomState.playerRoles?.player1;
++        const p2 = roomState.playerRoles?.player2;
++        const refNick = roomState.playerRoles?.arbitro;
++        const connected = roomState.connected || {};
++        const refereePresent = !!refNick && Object.values(connected).some((c) => c && c.role === 'arbitro' && c.nickname === refNick);
++        if (!p1 || !p2 || !refereePresent) {
++          socket.emit('start-rejected', { message: 'On-site: partita non avviabile finche non sono presenti Player1, Player2 e Arbitro.' });
++          return;
++        }
++      }
++
++      roomState.matchStarted = true;
+       rooms[room].matchEnded = false;
+       rooms[room].winner = null;
+       rooms[room].settings = rooms[room].settings || {};
+@@ -1478,6 +1508,10 @@ socket.on('signal', ({ room, data }) => {
+   socket.on('disconnect', () => {
+     const { room, role, nickname } = socket.data || {};
+     if (room && rooms[room]) {
++      // Remove live presence tracking
++      if (rooms[room].connected) {
++        delete rooms[room].connected[socket.id];
++      }
+       // Non rimuovere i player dalla stanza: così un refresh non li fa sparire né cambia l'ordine.
+       if (role === 'spettatore') {
+         rooms[room].spettatori = rooms[room].spettatori.filter(id => id !== socket.id);

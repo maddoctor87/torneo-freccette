@@ -53,6 +53,9 @@ let storageDb;
 let usersDb;
 let ioGlobal;
 
+const LOG_WRITE_DEBOUNCE_MS = 150;
+const pendingLogWrites = new Map();
+
 // Utility per normalizzare record (identità per payload in memoria)
 const mapRowLike = (row) => row;
 
@@ -186,15 +189,80 @@ function getLogPath(room) {
   return path.join(LOG_DIR, `${room}.json`);
 }
 
+function cancelPendingLogWrite(room) {
+  const entry = pendingLogWrites.get(room);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  pendingLogWrites.delete(room);
+}
+
+function flushLogWrite(room) {
+  const entry = pendingLogWrites.get(room);
+  if (!entry) return;
+  if (entry.writing) {
+    entry.pending = true;
+    return;
+  }
+  const state = rooms[room];
+  if (!state?.log) {
+    pendingLogWrites.delete(room);
+    return;
+  }
+  entry.pending = false;
+  entry.writing = true;
+  ensureDataDir();
+  const file = getLogPath(room);
+  let payload;
+  try {
+    payload = JSON.stringify(state.log);
+  } catch (err) {
+    entry.writing = false;
+    console.warn('Errore serializzazione log:', room, err?.message || err);
+    return;
+  }
+  fs.writeFile(file, payload, (err) => {
+    entry.writing = false;
+    if (err) console.warn('Errore scrittura log:', room, err.message);
+    if (entry.pending) {
+      if (!entry.timer) {
+        entry.timer = setTimeout(() => {
+          entry.timer = null;
+          flushLogWrite(room);
+        }, LOG_WRITE_DEBOUNCE_MS);
+      }
+      return;
+    }
+    if (!entry.timer) pendingLogWrites.delete(room);
+  });
+}
+
 function persistLog(room) {
   const state = rooms[room];
   if (!state?.log) return;
-  ensureDataDir();
-  const file = getLogPath(room);
-  fs.writeFileSync(file, JSON.stringify(state.log, null, 2));
+  const existing = pendingLogWrites.get(room);
+  if (existing) {
+    existing.pending = true;
+    if (!existing.timer && !existing.writing) {
+      existing.timer = setTimeout(() => {
+        existing.timer = null;
+        flushLogWrite(room);
+      }, LOG_WRITE_DEBOUNCE_MS);
+    }
+    return;
+  }
+  pendingLogWrites.set(room, {
+    timer: setTimeout(() => {
+      const entry = pendingLogWrites.get(room);
+      if (entry) entry.timer = null;
+      flushLogWrite(room);
+    }, LOG_WRITE_DEBOUNCE_MS),
+    writing: false,
+    pending: true
+  });
 }
 
 function removeLogFile(room) {
+  cancelPendingLogWrite(room);
   const file = getLogPath(room);
   if (fs.existsSync(file)) fs.unlinkSync(file);
 }
@@ -250,6 +318,21 @@ function normalizePlayers(state) {
     state.players = [];
   }
   return state.players || [];
+}
+
+function isLocalRoom(state) {
+  const mode = state?.settings?.playMode || state?.playMode || null;
+  return mode === 'local';
+}
+
+function hasAssignedReferee(state) {
+  return !!state?.playerRoles?.arbitro;
+}
+
+function isOnsiteController(state, nickname) {
+  if (!nickname) return false;
+  const referee = state?.playerRoles?.arbitro;
+  return nickname === state?.creator || (referee && nickname === referee);
 }
 
 function ensureTurnBuffer(state, player) {
@@ -469,8 +552,11 @@ function persistRoomState(room) {
       legsPlayed: state.legs ? Object.values(state.legs).reduce((a, b) => a + (b || 0), 0) : 0
     }
   };
+  // Do not persist live socket presence map (contains transient socket ids)
+  delete payload.connected;
   delete payload.turnBuffer;
   delete payload.turnStartTime;
+  delete payload.log;
   const livePayload = {
     ...payload,
     turnBuffer: state.turnBuffer
@@ -500,6 +586,28 @@ function loadAllStates() {
     rows.forEach(row => {
       try {
         const data = JSON.parse(row.data);
+        if (!data.log) {
+          const logPath = getLogPath(row.id);
+          if (fs.existsSync(logPath)) {
+            try {
+              data.log = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+            } catch {
+            }
+          }
+        }
+        if (!data.log && (data.matchStarted || data.matchEnded || row.finished)) {
+          data.log = {
+            room: row.id,
+            turns: [],
+            legDurations: [],
+            matchStart: data.createdAt || new Date().toISOString(),
+            matchEnd: data.matchEnded ? (data.finishedAt || data.updatedAt || new Date().toISOString()) : null
+          };
+        } else if (data.log && typeof data.log === 'object') {
+          if (!data.log.room) data.log.room = row.id;
+          if (!Array.isArray(data.log.turns)) data.log.turns = [];
+          if (!Array.isArray(data.log.legDurations)) data.log.legDurations = [];
+        }
         rooms[row.id] = data;
         if (data.isTournamentMatch) {
           return;
@@ -559,11 +667,17 @@ app.get('/single-matches/:id/log', (req, res) => {
   }
 
   const logPath = getLogPath(id);
-  if (!fs.existsSync(logPath)) return res.status(404).json({ error: 'Log non trovato' });
+  if (!fs.existsSync(logPath)) {
+    const log = rooms[id]?.log;
+    if (log) return res.json(log);
+    return res.status(404).json({ error: 'Log non trovato' });
+  }
   try {
     const data = JSON.parse(fs.readFileSync(logPath, 'utf8'));
     res.json(data);
   } catch {
+    const log = rooms[id]?.log;
+    if (log) return res.json(log);
     res.status(500).json({ error: 'Errore lettura log' });
   }
 });
@@ -919,9 +1033,14 @@ io.on('connection', (socket) => {
     const maxPlayers = roomState.maxPlayers || roomState.settings?.maxPlayers || 2;
     const alreadyPlayer1 = playerRoles.player1 === effectiveNickname;
     const alreadyPlayer2 = playerRoles.player2 === effectiveNickname;
+    const alreadyArbitro = playerRoles.arbitro === effectiveNickname;
     const playersCount = roomState.players?.length || 0;
 
     let resolvedRole = role;
+    // Safety: role 'arbitro' is only supported for on-site (local) rooms.
+    if (resolvedRole === 'arbitro' && !localMode) {
+      resolvedRole = 'spettatore';
+    }
     if (role === 'player1') {
       if ((roomState.creator && roomState.creator !== effectiveNickname) || (playerRoles.player1 && !alreadyPlayer1)) {
         resolvedRole = 'spettatore';
@@ -935,12 +1054,24 @@ io.on('connection', (socket) => {
           resolvedRole = 'spettatore';
         }
       }
+    } else if (role === 'arbitro') {
+      // Consenti un solo arbitro per stanza.
+      // Se esiste gia', chi prova ad entrare come arbitro diventa spettatore.
+      if (playerRoles.player1 === effectiveNickname || playerRoles.player2 === effectiveNickname) {
+        resolvedRole = 'spettatore';
+      } else if (playerRoles.arbitro && !alreadyArbitro) {
+        resolvedRole = 'spettatore';
+      }
     }
 
     socket.join(room);
     socket.data = { room, role: resolvedRole, nickname: effectiveNickname, user: authUser };
+    // Track presence by socket id (used to enforce referee presence in on-site rooms).
+    roomState.connected = roomState.connected || {};
+    roomState.connected[socket.id] = { nickname: effectiveNickname, role: resolvedRole };
     roomState.playerRoles = playerRoles;
-    const isPrivilegedResolved = resolvedRole === 'player1' || resolvedRole === 'player2' || resolvedRole === 'arbitro';
+    // Players list must contain only scoring participants (player1/player2).
+    const isScoringParticipant = resolvedRole === 'player1' || resolvedRole === 'player2';
 
     if (resolvedRole === 'player1') {
       if (!roomState.creator) roomState.creator = effectiveNickname;
@@ -949,9 +1080,15 @@ io.on('connection', (socket) => {
       if (!playerRoles.player2 || playerRoles.player2 === effectiveNickname) {
         playerRoles.player2 = effectiveNickname;
       }
+    } else if (resolvedRole === 'arbitro') {
+      // Arbitro (solo per on-site/local): non deve entrare nella lista "players" (turn order).
+      // Rimane comunque nella stanza e riceve tutti gli eventi.
+      if (!playerRoles.arbitro || playerRoles.arbitro === effectiveNickname) {
+        playerRoles.arbitro = effectiveNickname;
+      }
     }
 
-    if (isPrivilegedResolved) {
+    if (isScoringParticipant) {
       const ordered = [];
       if (playerRoles.player1) ordered.push(playerRoles.player1);
       if (playerRoles.player2 && playerRoles.player2 !== playerRoles.player1) ordered.push(playerRoles.player2);
@@ -960,7 +1097,15 @@ io.on('connection', (socket) => {
       if (!ordered.includes(effectiveNickname)) ordered.push(effectiveNickname);
       roomState.players = Array.from(new Set([...ordered, ...rest]));
     } else {
-      if (!roomState.spettatori.includes(socket.id)) roomState.spettatori.push(socket.id);
+      // Keep spectators list for real spectators only (exclude referee)
+      if (resolvedRole === 'spettatore' && !roomState.spettatori.includes(socket.id)) {
+        roomState.spettatori.push(socket.id);
+      }
+    }
+
+    // Hardening: evita che "arbitro" finisca nella lista players (turn order) per errori passati.
+    if (roomState.playerRoles?.arbitro && Array.isArray(roomState.players)) {
+      roomState.players = roomState.players.filter(p => p !== roomState.playerRoles.arbitro);
     }
     io.to(room).emit('players-updated', { players: roomState.players, playerRoles: roomState.playerRoles });
     updatePublishedCount(room);
@@ -1054,7 +1199,20 @@ io.on('connection', (socket) => {
   });
 
   socket.on('start-match', ({ room }) => {
-    if (rooms[room]) {
+    const roomState = rooms[room];
+    if (roomState) {
+      // On-site: if requireReferee is enabled, the match cannot start until the referee is present.
+      if (isLocalRoom(roomState) && roomState.settings?.requireReferee) {
+        const p1 = roomState.playerRoles?.player1;
+        const p2 = roomState.playerRoles?.player2;
+        const refNick = roomState.playerRoles?.arbitro;
+        const connected = roomState.connected || {};
+        const refereePresent = !!refNick && Object.values(connected).some((c) => c && c.role === 'arbitro' && c.nickname === refNick);
+        if (!p1 || !p2 || !refereePresent) {
+          socket.emit('start-rejected', { message: 'On-site: partita non avviabile finche non sono presenti Player1, Player2 e Arbitro.' });
+          return;
+        }
+      }
       rooms[room].matchStarted = true;
       rooms[room].matchEnded = false;
       rooms[room].winner = null;
@@ -1123,6 +1281,26 @@ io.on('connection', (socket) => {
     const roomState = rooms[room];
     if (!roomState) return;
     if (roomState.matchEnded) return;
+
+    // --- On-site/local only: enforce who can write scores ---
+    // Online matches remain unchanged.
+    if (isLocalRoom(roomState)) {
+      const requester = socket.data?.nickname;
+      const hasRef = hasAssignedReferee(roomState);
+      const isController = isOnsiteController(roomState, requester);
+      if (!isController) {
+        if (hasRef) {
+          socket.emit('score-rejected', { message: 'Solo creatore o arbitro possono segnare in modalita on-site.', currentTurn: roomState.currentTurn });
+          return;
+        }
+        // Fallback: senza arbitro, ogni player puo' segnare solo per se stesso.
+        if (!requester || requester !== player) {
+          socket.emit('score-rejected', { message: 'Puoi segnare solo per il tuo giocatore (modalita on-site senza arbitro).', currentTurn: roomState.currentTurn });
+          return;
+        }
+      }
+    }
+
     const orderedPlayers = normalizePlayers(roomState);
     const playerIndex = orderedPlayers.indexOf(player);
     if (playerIndex === -1) return;
@@ -1329,11 +1507,31 @@ io.on('connection', (socket) => {
     if (!state || state.matchEnded) return;
     const orderedPlayers = normalizePlayers(state);
     const currentPlayer = orderedPlayers[state.currentTurn];
-    const requester = player || socket.data?.nickname;
-    if (!currentPlayer || requester !== currentPlayer) {
-      socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
-      return;
+
+    // --- On-site/local only: enforce permissions (creator/referee) or self (no referee) ---
+    if (isLocalRoom(state)) {
+      const requester = socket.data?.nickname;
+      const hasRef = hasAssignedReferee(state);
+      const isController = isOnsiteController(state, requester);
+      if (!isController) {
+        if (hasRef) {
+          socket.emit('undo-rejected', { message: 'Solo creatore o arbitro possono annullare (modalita on-site).' });
+          return;
+        }
+        if (!currentPlayer || requester !== currentPlayer) {
+          socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
+          return;
+        }
+      }
+    } else {
+      // Online behaviour (unchanged)
+      const requester = player || socket.data?.nickname;
+      if (!currentPlayer || requester !== currentPlayer) {
+        socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
+        return;
+      }
     }
+
     if (!state.turnBuffer || state.turnBuffer.player !== currentPlayer) {
       socket.emit('undo-rejected', { message: 'Nessun lancio da annullare.' });
       return;
@@ -1370,6 +1568,26 @@ io.on('connection', (socket) => {
     const state = rooms[room];
     if (!state) return;
     if (state.matchEnded) return;
+
+    // --- On-site/local only: only creator/referee, or self (no referee) ---
+    if (isLocalRoom(state)) {
+      const requester = socket.data?.nickname;
+      const hasRef = hasAssignedReferee(state);
+      const isController = isOnsiteController(state, requester);
+      if (!isController) {
+        if (hasRef) {
+          socket.emit('turn-rejected', { message: 'Solo creatore o arbitro possono cambiare turno (modalita on-site).' });
+          return;
+        }
+        const orderedPlayers = normalizePlayers(state);
+        const currentPlayer = orderedPlayers?.[state.currentTurn];
+        if (!currentPlayer || requester !== currentPlayer) {
+          socket.emit('turn-rejected', { message: 'Non è il tuo turno.' });
+          return;
+        }
+      }
+    }
+
     const orderedPlayers = normalizePlayers(state);
     const totalPlayers = orderedPlayers.length;
     let nextTurn = Number.isFinite(currentTurn) ? currentTurn : NaN;
@@ -1391,6 +1609,26 @@ io.on('connection', (socket) => {
   socket.on('undo-turn', ({ room }) => {
     const state = rooms[room];
     if (!state || state.matchEnded) return;
+
+    // --- On-site/local only: only creator/referee, or self (no referee) ---
+    if (isLocalRoom(state)) {
+      const requester = socket.data?.nickname;
+      const hasRef = hasAssignedReferee(state);
+      const isController = isOnsiteController(state, requester);
+      if (!isController) {
+        if (hasRef) {
+          socket.emit('undo-rejected', { message: 'Solo creatore o arbitro possono annullare il turno (modalita on-site).' });
+          return;
+        }
+        const orderedPlayers = normalizePlayers(state);
+        const currentPlayer = orderedPlayers?.[state.currentTurn];
+        if (!currentPlayer || requester !== currentPlayer) {
+          socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
+          return;
+        }
+      }
+    }
+
     if (!state.log || !Array.isArray(state.log.turns) || state.log.turns.length === 0) {
       socket.emit('undo-rejected', { message: 'Nessun turno da annullare.' });
       return;
@@ -1529,6 +1767,10 @@ socket.on('signal', ({ room, data }) => {
   socket.on('disconnect', () => {
     const { room, role, nickname } = socket.data || {};
     if (room && rooms[room]) {
+      // Remove live presence tracking
+      if (rooms[room].connected) {
+        delete rooms[room].connected[socket.id];
+      }
       // Non rimuovere i player dalla stanza: così un refresh non li fa sparire né cambia l'ordine.
       if (role === 'spettatore') {
         rooms[room].spettatori = rooms[room].spettatori.filter(id => id !== socket.id);

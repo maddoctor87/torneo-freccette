@@ -1,0 +1,196 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index c53b42f..56452b7 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -17,16 +17,7 @@ const TrainingSessions = lazy(() => import('./components/TrainingSessions'));
+ const TrainingSessionDetail = lazy(() => import('./components/TrainingSessionDetail'));
+ import { fetchWithAuth } from './utils/fetchWithAuth';
+ import { isTokenValid } from './utils/authToken';
+-import io from 'socket.io-client';
+-import { resolveSignalingUrl } from './utils/resolveSignalingUrl';
+-
+-const SIGNALING_URL = resolveSignalingUrl();
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
++import { signalingSocket as socket } from './services/signalingSocket';
+ function App() {
+   const [user, setUser] = useState(null);
+   const location = useLocation();
+diff --git a/src/components/Dashboard.jsx b/src/components/Dashboard.jsx
+index b76b850..87fdbd2 100644
+--- a/src/components/Dashboard.jsx
++++ b/src/components/Dashboard.jsx
+@@ -1,19 +1,10 @@
+ import { fetchWithAuth } from '../utils/fetchWithAuth';
++import { signalingSocket as socket } from '../services/signalingSocket';
+ import { isTokenValid } from '../utils/authToken';
+ import React, { useCallback, useEffect, useState } from 'react';
+-import { io } from 'socket.io-client';
+ import { Link, useNavigate } from 'react-router-dom';
+-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+-
+ const API_URL = import.meta.env.VITE_API_URL;
+ const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`; // endpoint protetti sotto /api
+-const SIGNALING_URL = resolveSignalingUrl();
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
+ function Dashboard({ user }) {
+   const [tournaments, setTournaments] = useState([]);
+   const [error, setError] = useState('');
+diff --git a/src/components/SingleMatchRoom.jsx b/src/components/SingleMatchRoom.jsx
+index c88dbf8..14c5d95 100644
+--- a/src/components/SingleMatchRoom.jsx
++++ b/src/components/SingleMatchRoom.jsx
+@@ -1,9 +1,8 @@
+ import React, { useEffect, useMemo, useRef, useState } from 'react';
+-import { io } from 'socket.io-client';
++import { signalingSocket as socket } from '../services/signalingSocket';
+ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import { fetchWithAuth } from '../utils/fetchWithAuth';
+ import { isTokenValid } from '../utils/authToken';
+-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+ import { getIceServers, getIcePolicy } from '../utils/iceConfig';
+ import {
+   DEFAULT_FINISH_RULE,
+@@ -16,17 +15,10 @@ import {
+   getDefaultInRule
+ } from '../../lib/gameRules.js';
+ 
+-const SIGNALING_URL = resolveSignalingUrl();
+ const STUN_SERVERS = getIceServers();
+ const ICE_POLICY = getIcePolicy();
+ import checkoutTable from '../data/checkoutTable.json';
+ 
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
+ export default function SingleMatchRoom({ user }) {
+   const { roomName } = useParams();
+   const [searchParams] = useSearchParams();
+diff --git a/src/components/SingleMatchRoomLocal.jsx b/src/components/SingleMatchRoomLocal.jsx
+index e39d7f1..16c80c3 100644
+--- a/src/components/SingleMatchRoomLocal.jsx
++++ b/src/components/SingleMatchRoomLocal.jsx
+@@ -1,9 +1,8 @@
+ import React, { useEffect, useMemo, useRef, useState } from 'react';
+-import { io } from 'socket.io-client';
++import { signalingSocket as socket } from '../services/signalingSocket';
+ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import { fetchWithAuth } from '../utils/fetchWithAuth';
+ import { isTokenValid } from '../utils/authToken';
+-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+ import { getIceServers, getIcePolicy } from '../utils/iceConfig';
+ import {
+   DEFAULT_FINISH_RULE,
+@@ -15,17 +14,10 @@ import {
+   getDefaultInRule
+ } from '../../lib/gameRules.js';
+ 
+-const SIGNALING_URL = resolveSignalingUrl();
+ const STUN_SERVERS = getIceServers();
+ const ICE_POLICY = getIcePolicy();
+ import checkoutTable from '../data/checkoutTable.json';
+ 
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
+ export default function SingleMatchRoomLocal({ user }) {
+   const { roomName } = useParams();
+   const [searchParams] = useSearchParams();
+diff --git a/src/components/TournamentDetails.jsx b/src/components/TournamentDetails.jsx
+index 8284ab3..a70b0b1 100644
+--- a/src/components/TournamentDetails.jsx
++++ b/src/components/TournamentDetails.jsx
+@@ -1,8 +1,7 @@
+ import React, { useEffect, useState } from 'react';
++import { signalingSocket as socket } from '../services/signalingSocket';
+ import { useParams, useNavigate } from 'react-router-dom';
+-import { io } from 'socket.io-client';
+ import { fetchWithAuth } from '../utils/fetchWithAuth';
+-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+ import {
+   DEFAULT_GAME_TYPE,
+   resolveFinishRule,
+@@ -12,14 +11,6 @@ import {
+ 
+ const API_URL = import.meta.env.VITE_API_URL;
+ const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
+-const SIGNALING_URL = resolveSignalingUrl();
+-
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
+ const restructureBrackets = (flatBrackets) => {
+   if (!Array.isArray(flatBrackets)) return [];
+   if (Array.isArray(flatBrackets[0])) return flatBrackets;
+diff --git a/src/components/VideoRoomCustom.jsx b/src/components/VideoRoomCustom.jsx
+index b3f3b20..c746014 100644
+--- a/src/components/VideoRoomCustom.jsx
++++ b/src/components/VideoRoomCustom.jsx
+@@ -1,19 +1,11 @@
+ import React, { useEffect, useRef, useState } from 'react';
++import { signalingSocket as socket } from '../services/signalingSocket';
+ import { useParams, useSearchParams } from 'react-router-dom';
+-import { io } from 'socket.io-client';
+-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+ import { getIceServers, getIcePolicy } from '../utils/iceConfig';
+ 
+-const SIGNALING_URL = resolveSignalingUrl();
+ const STUN_SERVERS = getIceServers();
+ const ICE_POLICY = getIcePolicy();
+ 
+-const socket = io(SIGNALING_URL, {
+-  path: '/socket.io',
+-  transports: ['websocket', 'polling'],
+-  auth: { token: localStorage.getItem('token') }
+-});
+-
+ export default function VideoRoomCustom({ user }) {
+   const { roomName } = useParams();
+   const [searchParams] = useSearchParams();
+diff --git a/src/services/signalingSocket.js b/src/services/signalingSocket.js
+new file mode 100644
+index 0000000..af0a6f3
+--- /dev/null
++++ b/src/services/signalingSocket.js
+@@ -0,0 +1,23 @@
++// Singleton Socket.IO client for signaling.
++//
++// Rationale:
++// - Avoid creating multiple sockets across components (which causes many open connections).
++// - Prefer WebSocket transport (no long-polling), keeping 1 TCP connection per browser tab.
++
++import { io } from 'socket.io-client';
++
++// Prefer explicit env var; otherwise use same-origin behind Nginx.
++const SIGNALING_URL = import.meta.env.VITE_SIGNALING_URL || window.location.origin;
++
++export const signalingSocket = io(SIGNALING_URL, {
++  path: '/socket.io',
++  transports: ['websocket'],
++  upgrade: false,
++  // Always read the latest auth token when (re)connecting.
++  auth: (cb) => cb({ token: localStorage.getItem('token') }),
++});
++
++export function setSignalingAuthToken(token) {
++  // Socket.IO reads auth during connect; this helps for manual reconnect flows.
++  signalingSocket.auth = { token };
++}
