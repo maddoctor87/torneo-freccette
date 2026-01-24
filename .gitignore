@@ -55,3 +55,7 @@ coverage/
 
 # backups
 backups/
+# --- local secrets & backups ---
+secrets/
+*.bak.*
+*.bak
