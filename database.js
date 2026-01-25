@@ -218,6 +218,70 @@ db.serialize(() => {
   // Migrazioni additive
   db.run(`ALTER TABLE user_match_history ADD COLUMN details TEXT`, () => {});
 
+  // Seasons per il rating (metadati; i reset avvengono su user_ratings)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS rating_seasons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT,
+      status TEXT DEFAULT 'active',
+      started_at TEXT,
+      ended_at TEXT,
+      planned_start_date TEXT,
+      duration_months INTEGER
+    )
+  `);
+  // Migrazioni additive per rating_seasons
+  db.run(`ALTER TABLE rating_seasons ADD COLUMN planned_start_date TEXT`, () => {});
+  db.run(`ALTER TABLE rating_seasons ADD COLUMN duration_months INTEGER`, () => {});
+
+  // Albo d'oro seasons: snapshot delle classifiche a fine season
+  db.run(`
+    CREATE TABLE IF NOT EXISTS rating_season_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      sr_301 REAL,
+      sr_501 REAL,
+      matches_301 INTEGER,
+      matches_501 INTEGER,
+      overall REAL,
+      rank_overall INTEGER,
+      created_at TEXT,
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )
+  `);
+
+  // Rating per singola season (separato dal rating globale)
+  db.run(`
+    CREATE TABLE IF NOT EXISTS user_season_ratings (
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      sr_301 REAL DEFAULT 1500,
+      sr_501 REAL DEFAULT 1500,
+      matches_301 INTEGER DEFAULT 0,
+      matches_501 INTEGER DEFAULT 0,
+      updated_at TEXT,
+      PRIMARY KEY (season_id, nickname),
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )
+  `);
+
+  // Stats per singola season
+  db.run(`
+    CREATE TABLE IF NOT EXISTS user_season_stats (
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      total_points INTEGER DEFAULT 0,
+      total_darts INTEGER DEFAULT 0,
+      points_first9 INTEGER DEFAULT 0,
+      darts_first9 INTEGER DEFAULT 0,
+      matches INTEGER DEFAULT 0,
+      updated_at TEXT,
+      PRIMARY KEY (season_id, nickname),
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )
+  `);
+
   db.run(`
     CREATE TABLE IF NOT EXISTS training_sessions (
       id TEXT PRIMARY KEY,

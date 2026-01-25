@@ -43,32 +43,69 @@ export default function SingleMatchCreate({ user }) {
     setInRule(getDefaultInRule(gameType));
   }, [gameType]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+    
     if (playMode === "online" && !user?.nickname) {
+      setError("Per la modalità online devi essere loggato.");
       return;
     }
-    const roomName = uuidv4().slice(0, 8);
-    const isLocal = playMode === "local";
-    const safePlayer1 = (player1Name || nickname || "Guest1").trim();
-    const safePlayer2 = (player2Name || "Guest2").trim();
-    const query = new URLSearchParams({
-      role: "player1",
-      nickname: isLocal ? safePlayer1 : nickname,
-      title,
-      creator: isLocal ? safePlayer1 : nickname,
-      gameType,
-      bestOf: String(bestOf),
-      maxPlayers: String(isLocal ? 2 : maxPlayers),
-      finishRule,
-      inRule,
-      startRule,
-      settingsConfirmed: "true",
-      playMode,
-      player1Name: isLocal ? safePlayer1 : "",
-      player2Name: isLocal ? safePlayer2 : ""
-    }).toString();
-    navigate(`/single-match/${roomName}?${query}`, { replace: true });
+    
+    setIsCreating(true);
+    
+    try {
+      // Crea il match nel database
+      const response = await fetchWithAuth('/api/single-matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title || `Match di ${nickname}`,
+          gameType,
+          bestOf: Number(bestOf),
+          maxPlayers: playMode === "local" ? 2 : Number(maxPlayers),
+          finishRule,
+          startRule,
+          inRule,
+          playMode,
+          settingsConfirmed: true
+        })
+      });
+      
+      if (!response.ok) {
+        throw new Error('Errore creazione match');
+      }
+      
+      const matchData = await response.json();
+      const matchId = matchData.id;
+      
+      // Naviga alla room con tutti i parametri di configurazione
+      const creator = playMode === "local" ? (player1Name || nickname || "Guest1").trim() : nickname;
+      const safePlayer1 = playMode === "local" ? (player1Name || nickname || "Guest1").trim() : "";
+      const safePlayer2 = playMode === "local" ? (player2Name || "Guest2").trim() : "";
+      
+      const query = new URLSearchParams({
+        creator,
+        gameType,
+        bestOf: String(bestOf),
+        maxPlayers: playMode === "local" ? '2' : String(maxPlayers),
+        finishRule,
+        inRule,
+        startRule,
+        settingsConfirmed: 'true',
+        playMode,
+        nickname: nickname || user?.nickname || '',
+        player1Name: safePlayer1,
+        player2Name: safePlayer2
+      }).toString();
+      
+      navigate(`/single-match/${matchId}?${query}`, { replace: true });
+    } catch (err) {
+      setError(err.message || 'Errore nella creazione del match.');
+      console.error('Errore creazione match:', err);
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   return (

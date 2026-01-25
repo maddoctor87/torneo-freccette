@@ -177,6 +177,7 @@ function Dashboard({ user }) {
 	  const [pmThreads, setPmThreads] = useState({}); // nickname => { messages, unread, lastAt }
 	  const [leaderboard, setLeaderboard] = useState({ sr301: [], sr501: [], overall: [] });
 	  const [profileDetails, setProfileDetails] = useState(null);
+	  const [activeSeason, setActiveSeason] = useState(null);
 	  const navigate = useNavigate();
 	  const chatTabRef = useRef('lobby');
 	  const desktopChatInputRef = useRef(null);
@@ -380,6 +381,25 @@ function Dashboard({ user }) {
       }
     };
     if (user) loadProfile();
+  }, [user]);
+
+  // Season rating attiva per pannello classifiche
+  useEffect(() => {
+    const fetchSeason = async () => {
+      try {
+        const res = await fetchWithAuth(`${API_ROOT}/rating-season-active`);
+        if (!res) return;
+        if (!res.ok) {
+          setActiveSeason(null);
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        setActiveSeason(data);
+      } catch {
+        setActiveSeason(null);
+      }
+    };
+    if (user) fetchSeason();
   }, [user]);
 
   const fetchLeaderboard = useCallback(async () => {
@@ -826,10 +846,30 @@ function Dashboard({ user }) {
 	      />
       {/* Leaderboard spostata dopo la chat */}
       <div className="w-full bg-gray-100 p-4 rounded-lg shadow-md">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-bold">Classifiche</h2>
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-1 md:gap-2 mb-3">
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-xl font-bold">Classifiche</h2>
+            {activeSeason && (
+              <span className="text-xs md:text-sm text-gray-600">
+                Season attiva:{' '}
+                <span className="font-semibold">
+                  {activeSeason.name || `Season #${activeSeason.id}`}
+                </span>
+                {activeSeason.planned_start_date && (
+                  <>
+                    {' '}(
+                    inizio {activeSeason.planned_start_date}
+                    {activeSeason.duration_months
+                      ? `, durata ${activeSeason.duration_months} mesi`
+                      : ''}
+                    )
+                  </>
+                )}
+              </span>
+            )}
+          </div>
           <button
-            className="text-sm text-blue-600 underline"
+            className="self-start md:self-auto text-sm text-blue-600 underline"
             onClick={fetchLeaderboard}
           >
             Aggiorna
@@ -883,14 +923,52 @@ function Dashboard({ user }) {
           )}
           {completedMatches.map(match => (
             <li key={match.id} className="py-2 border-b">
-              <div>
-                <span className="font-semibold">Stanza:</span> {match.roomName}<br />
-                <span className="font-semibold">Creatore:</span> {match.creator}<br />
-                <span className="font-semibold">Vincitore:</span> {match.winner}<br />
-                <span className="font-semibold">Leg:</span>{' '}
-                {match.legs ? Object.entries(match.legs).map(([p, v]) => `${p}:${v}`).join(' | ') : 'N/D'}<br />
-                <span className="text-xs text-gray-500">Finito il: {match.finishedAt ? new Date(match.finishedAt).toLocaleString() : '-'}</span>
-              </div>
+              {(() => {
+                const players = Array.isArray(match.players) ? match.players : [];
+                const p1 = players[0] || 'Player 1';
+                const p2 = players[1] || 'Player 2';
+                const stats = match.stats || {};
+                const s1 = stats && stats[p1] ? stats[p1] : null;
+                const s2 = stats && stats[p2] ? stats[p2] : null;
+                const avg1 = s1 && typeof s1.avg === 'number' ? s1.avg.toFixed(1) : 'N/D';
+                const avg2 = s2 && typeof s2.avg === 'number' ? s2.avg.toFixed(1) : 'N/D';
+                const f9_1 = s1 && typeof s1.first9 === 'number' ? s1.first9.toFixed(1) : 'N/D';
+                const f9_2 = s2 && typeof s2.first9 === 'number' ? s2.first9.toFixed(1) : 'N/D';
+                return (
+                  <div className="text-sm">
+                    <div className="font-semibold">
+                      Match {p1} vs {p2}
+                    </div>
+                    <div className="mt-1">
+                      Vincitore:{' '}
+                      <span className="font-semibold">
+                        {match.winner || 'N/D'}
+                      </span>
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      <div>
+                        {p1}:{' '}
+                        <span className="font-semibold">AVG {avg1}</span>{' '}
+                        <span className="text-xs text-gray-500">/ F9 {f9_1}</span>
+                      </div>
+                      <div>
+                        {p2}:{' '}
+                        <span className="font-semibold">AVG {avg2}</span>{' '}
+                        <span className="text-xs text-gray-500">/ F9 {f9_2}</span>
+                      </div>
+                    </div>
+                    <div className="mt-1 text-xs text-gray-500">
+                      {match.mode && <span className="mr-2">Modo: {match.mode}</span>}
+                      <span>
+                        Finito il:{' '}
+                        {match.finishedAt
+                          ? new Date(match.finishedAt).toLocaleString()
+                          : '-'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </li>
           ))}
         </ul>
