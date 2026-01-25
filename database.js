@@ -297,17 +297,6 @@ db.serialize(() => {
       FOREIGN KEY (user_id) REFERENCES users(id)
     )
   `);
-
-  // Indici per ottimizzare query frequenti (performance RPi)
-  db.run(`CREATE INDEX IF NOT EXISTS idx_users_nickname ON users(nickname)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_user_ratings_nickname ON user_ratings(nickname)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_tournament_organizer ON tournaments(organizer)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_tournament_players ON tournament_players(tournament_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_tournament_published ON tournaments(published)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_user_match_history_nickname ON user_match_history(nickname)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_user_season_stats_nickname ON user_season_stats(nickname)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_training_user ON training_sessions(user_id)`);
 });
 
 export default db; // Usa "export default" invece di "module.exports"

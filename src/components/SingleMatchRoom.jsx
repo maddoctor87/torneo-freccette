@@ -64,6 +64,8 @@ export default function SingleMatchRoom({ user }) {
   const [turnBuffer, setTurnBuffer] = useState(null);
   const [scoreError, setScoreError] = useState('');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [matchNotFound, setMatchNotFound] = useState(false);
+  const [matchLoadError, setMatchLoadError] = useState('');
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -84,6 +86,7 @@ export default function SingleMatchRoom({ user }) {
   const [lastScoreNotice, setLastScoreNotice] = useState('');
   const [lastScores, setLastScores] = useState({});
   const [lastThrows, setLastThrows] = useState({});
+  const [liveStats, setLiveStats] = useState({});
   const turnAccumRef = useRef({});
   const currentTurnRef = useRef(turnIdx);
   const inRuleTouchedRef = useRef(false);
@@ -346,11 +349,20 @@ export default function SingleMatchRoom({ user }) {
           setPlayMode(match.play_mode || 'online');
           setPlayers(match.players || []);
           setSettingsLoaded(true);
+          setMatchNotFound(false);
+        } else if (response.status === 404) {
+          // Partita non trovata - reindirizza subito
+          setMatchNotFound(true);
+          setTimeout(() => navigate('/dashboard', { replace: true }), 500);
+        } else {
+          // Errore nel caricamento - reindirizza
+          setMatchLoadError('Errore nel caricamento della partita');
+          setTimeout(() => navigate('/dashboard', { replace: true }), 500);
         }
       } catch (err) {
         console.error('Errore caricamento match:', err);
-        // Continua con i parametri della query string come fallback
-        setSettingsLoaded(true);
+        // Errore nella richiesta - reindirizza
+        setTimeout(() => navigate('/dashboard', { replace: true }), 500);
       }
     };
     
@@ -1381,11 +1393,11 @@ export default function SingleMatchRoom({ user }) {
           </select>
         </div>
           {layoutStyle === 'beta01' || layoutStyle === 'dartscore' ? (
-            <LayoutBeta00
-              roomName={roomName}
-              players={players}
-              scores={scores}
-              socket={socket}
+          <LayoutBeta00
+          roomName={roomName}
+          players={players}
+          scores={scores}
+          socket={socket}
               currentRole={currentRole}
               nickname={effectiveNickname}
               currentTurn={currentTurn}
@@ -1400,15 +1412,15 @@ export default function SingleMatchRoom({ user }) {
               targetLegs={Math.ceil(bestOf / 2)}
               legLocked={!!legMessage && !matchEnded}
               turnHistory={turnHistory}
-              turnBuffer={turnBuffer}
-              startScore={startScoreValue}
-              layoutVariant={layoutStyle}
-              videoSlot={renderVideoPanel(layoutStyle === 'dartscore' ? 'dark' : 'light')}
-              gameType={gameType}
-              matchStats={matchStats}
-              bucketDefs={bucketDefs}
-              playMode={playMode}
-            />
+          turnBuffer={turnBuffer}
+          startScore={startScoreValue}
+          layoutVariant={layoutStyle}
+          videoSlot={renderVideoPanel(layoutStyle === 'dartscore' ? 'dark' : 'light')}
+          gameType={gameType}
+          matchStats={matchStats}
+          bucketDefs={bucketDefs}
+          playMode={playMode}
+        />
           ) : (
             <div className="grid lg:grid-cols-[1.5fr_1fr] gap-4 items-start">
               <div className="space-y-3">
@@ -1877,6 +1889,18 @@ function LayoutBeta00({
     turnAccumRef.current = {};
   }, [scores]);
 
+  // Stats live dal server (evento match-stats)
+  useEffect(() => {
+    const handler = ({ room, stats }) => {
+      if (!room || room !== roomName) return;
+      if (stats && typeof stats === 'object') {
+        setLiveStats(stats);
+      }
+    };
+    socket.on('match-stats', handler);
+    return () => socket.off('match-stats', handler);
+  }, [roomName]);
+
   // Ricevi aggiornamenti dagli altri client
   useEffect(() => {
     const onScore = ({ player, score, scored, throws, turnThrows, bust }) => {
@@ -1997,19 +2021,10 @@ function LayoutBeta00({
   }, [currentRemaining, checkoutMap]);
 
   const computeStats = (player) => {
-    const s = matchStats?.[player];
+    const s = liveStats?.[player];
     if (!s) return { avg: null, first9Avg: null };
-    // matchStats calcola totalScored/dartsThrown e distribuzioni; qui deriviamo solo le medie
-    const avg = s.dartsThrown > 0 ? (s.totalScored / s.dartsThrown) * 3 : null;
-    // First 9 approssimata: usa i primi 3 turnTotals (9 frecce) se presenti
-    let first9Avg = null;
-    const tt = Array.isArray(s.turnTotals) ? s.turnTotals : [];
-    if (tt.length > 0) {
-      const firstN = tt.slice(0, 3); // fino a 9 frecce
-      const sum = firstN.reduce((a, b) => a + (Number(b) || 0), 0);
-      const darts = firstN.length * 3;
-      if (darts > 0) first9Avg = (sum / darts) * 3;
-    }
+    const avg = typeof s.avg === 'number' ? s.avg : null;
+    const first9Avg = typeof s.first9 === 'number' ? s.first9 : null;
     return { avg, first9Avg };
   };
 
@@ -2082,14 +2097,17 @@ function LayoutBeta00({
       setMessage('Inserisci tutti e 3 i lanci per chiudere il turno.');
       return;
     }
-    // I punti sono già stati inviati al server ad ogni lancio.
-    // Aggiorna solo le info locali di riepilogo.
+    // Passa il turno senza sommare altro: i punti sono già stati inviati per singolo lancio
     setLastThrows(prev => ({ ...prev, [player]: arr }));
     const total = arr.reduce((a, b) => a + (b?.score ?? b), 0);
     setLastScores(prev => ({ ...prev, [player]: total }));
     setLastScoreNotice(`${player} ha segnato ${total} nel turno`);
     setTimeout(() => setLastScoreNotice(''), 4000);
     turnAccumRef.current[player] = 0;
+    const nextTurn = players.length > 0 ? (turnIdx + 1) % players.length : 0;
+    socket.emit('turn-change', { room: roomName, currentTurn: nextTurn });
+    setTurnIdx(nextTurn);
+    onLocalTurnChange?.(nextTurn);
     setTurnThrows(prev => ({ ...prev, [player]: [] }));
   };
 

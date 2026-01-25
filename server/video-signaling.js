@@ -65,15 +65,8 @@ let storageDb;
 let usersDb;
 let ioGlobal;
 
-const LOG_WRITE_DEBOUNCE_MS = 800; // Aumentato per RPi: accumula più scritture prima di salvare
-const STATS_EMIT_DEBOUNCE_MS = 300; // Debounce per match-stats emit: evita troppi update da RPi
-const MATCHES_UPDATE_DEBOUNCE_MS = 500; // Debounce per matches-updated emit
-const ROOM_CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // Cleanup rooms ogni 5 minuti
-const ROOM_INACTIVE_TIMEOUT_MS = 30 * 60 * 1000; // Elimina rooms inattive da 30 minuti
+const LOG_WRITE_DEBOUNCE_MS = 150;
 const pendingLogWrites = new Map();
-const pendingStatsEmits = new Map(); // { room: { timer, pending } }
-const pendingMatchesUpdate = { timer: null, pending: false }; // Debounce matches-updated
-const queryCache = new Map(); // Semplice cache per queries frequenti
 
 const PM_MAX_MESSAGE_LEN = 300;
 const PM_MAX_HISTORY = 200;
@@ -336,22 +329,9 @@ function getActiveSeasonId(cb) {
 }
 
 function emitMatchesUpdate() {
-  // Debounce emit matches-updated per evitare troppi aggiornamenti alla dashboard
-  if (pendingMatchesUpdate.timer) {
-    pendingMatchesUpdate.pending = true;
-    return;
+  if (ioGlobal) {
+    ioGlobal.emit('matches-updated');
   }
-  pendingMatchesUpdate.timer = setTimeout(() => {
-    pendingMatchesUpdate.timer = null;
-    if (pendingMatchesUpdate.pending && ioGlobal) {
-      ioGlobal.emit('matches-updated');
-      pendingMatchesUpdate.pending = false;
-      // Se ci sono altri update pending, restrigger il debounce
-      if (pendingMatchesUpdate.pending) {
-        emitMatchesUpdate();
-      }
-    }
-  }, MATCHES_UPDATE_DEBOUNCE_MS);
 }
 
 // Rimuove match archiviati più vecchi di 30 giorni
@@ -391,8 +371,6 @@ function addPublishedEntry(room, state) {
     playersCount: state.players?.length || 0
   });
   state.published = true;
-  // Invalida cache quando c'è un cambio
-  queryCache.delete('single-matches-list');
 }
 
 function ensureAvFile(room) {
@@ -467,31 +445,6 @@ function flushLogWrite(room) {
   });
 }
 
-function emitStatsDebounced(room, state) {
-  // Debounce match-stats emit per evitare troppi update da RPi
-  if (!ioGlobal) return;
-  const existing = pendingStatsEmits.get(room);
-  if (existing) {
-    existing.pending = true;
-    return; // Già in attesa, salt skip
-  }
-  pendingStatsEmits.set(room, {
-    timer: setTimeout(() => {
-      const entry = pendingStatsEmits.get(room);
-      if (!entry) return;
-      const currentState = rooms[room];
-      if (currentState) {
-        ioGlobal.to(room).emit('match-stats', {
-          room,
-          stats: currentState.statsLive || {}
-        });
-      }
-      pendingStatsEmits.delete(room);
-    }, STATS_EMIT_DEBOUNCE_MS),
-    pending: false
-  });
-}
-
 function persistLog(room) {
   const state = rooms[room];
   if (!state?.log) return;
@@ -523,28 +476,6 @@ function removeLogFile(room) {
   if (fs.existsSync(file)) fs.unlinkSync(file);
 }
 
-function cleanupInactiveRooms() {
-  const now = Date.now();
-  const toDelete = [];
-  
-  for (const [roomId, state] of Object.entries(rooms)) {
-    // Elimina solo se match concluso E inattivo da 30 min
-    if (state?.matchEnded && state?.lastActivityTime && (now - state.lastActivityTime) > ROOM_INACTIVE_TIMEOUT_MS) {
-      toDelete.push(roomId);
-    }
-  }
-  
-  if (toDelete.length > 0) {
-    console.log(`[Cleanup] Eliminando ${toDelete.length} rooms inattive`);
-    toDelete.forEach(roomId => {
-      removeLogFile(roomId);
-      delete rooms[roomId];
-      pendingLogWrites.delete(roomId);
-      pendingStatsEmits.delete(roomId);
-    });
-  }
-}
-
 function computeStatus(state) {
   if (!state?.settings?.settingsConfirmed) return 'creata';
   if (state.matchEnded) return 'conclusa';
@@ -556,7 +487,6 @@ function computeStatus(state) {
   if (!state.settings?.startWinner) return 'sorteggio';
   return 'postata_avviabile';
 }
-
 
 function isDoubleThrow(throwObj, scoredVal) {
   const multiplier = Number(throwObj?.multiplier);
@@ -701,8 +631,10 @@ function finalizeTurn(room, state, options = {}) {
       mode
     };
     if (ioGlobal) {
-      // Usa debounce per evitare troppe emissioni su RPi
-      emitStatsDebounced(room, state);
+      ioGlobal.to(room).emit('match-stats', {
+        room,
+        stats: state.statsLive
+      });
     }
   } catch {
     // Non bloccare il flusso partita se fallisce il calcolo stats live
@@ -1186,45 +1118,15 @@ function ensurePublished(room) {
   addPublishedEntry(room, state);
 }
 
-// API REST per dashboard - ottimizzato per evitare N+1 lookups
+// API REST per dashboard
 app.get('/single-matches', (req, res) => {
-  const reqStart = Date.now();
-  
-  // Cache semplice: reuse ultimo output per 2 secondi
-  const cacheKey = 'single-matches-list';
-  const cached = queryCache.get(cacheKey);
-  if (cached && cached.timestamp && (Date.now() - cached.timestamp < 2000)) {
-    const cacheTime = Date.now() - reqStart;
-    if (cacheTime > 50) console.log(`[PERF] GET /single-matches (cached): ${cacheTime}ms`);
-    return res.json(cached.data);
-  }
-  
-  const mapStart = Date.now();
-  const result = publishedMatches.map(m => {
-    const roomState = rooms[m.roomName] || rooms[m.id];
-    return {
-      id: m.id,
-      roomName: m.roomName,
-      creator: m.creator,
-      maxPlayers: m.maxPlayers,
-      createdAt: m.createdAt,
-      playersCount: roomState?.players?.length || 0,
-      players: roomState?.players || [],
-      playerRoles: roomState?.playerRoles || {},
-      status: roomState ? computeStatus(roomState) : 'postata_in_attesa'
-    };
-  });
-  
-  const mapTime = Date.now() - mapStart;
-  // Cache il risultato
-  queryCache.set(cacheKey, { data: result, timestamp: Date.now() });
-  
-  const totalTime = Date.now() - reqStart;
-  if (totalTime > 50 || mapTime > 30) {
-    console.log(`[PERF] GET /single-matches: total=${totalTime}ms map=${mapTime}ms items=${result.length}`);
-  }
-  
-  res.json(result);
+  res.json(publishedMatches.map(m => ({
+    ...m,
+    playersCount: rooms[m.roomName]?.players?.length || rooms[m.id]?.players?.length || 0,
+    players: rooms[m.roomName]?.players || rooms[m.id]?.players || [],
+    playerRoles: rooms[m.roomName]?.playerRoles || rooms[m.id]?.playerRoles || {},
+    status: rooms[m.roomName] ? computeStatus(rooms[m.roomName]) : (rooms[m.id] ? computeStatus(rooms[m.id]) : 'postata_in_attesa')
+  })));
 });
 
 app.get('/single-matches/completed', (req, res) => {
@@ -1272,7 +1174,8 @@ app.post('/tournament-matches', (req, res) => {
       creator: null,
       matchStarted: false,
       scores: {},
-      playerRoles: {}
+      playerRoles: {},
+      log: { turns: [] }
     };
   }
 
@@ -1690,7 +1593,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('match-settings', ({ room, settings }) => {
-    const eventStart = Date.now();
     if (!rooms[room]) rooms[room] = { players: [], spettatori: [] };
     rooms[room].settings = settings;
     if (settings?.playMode) {
@@ -1722,21 +1624,10 @@ io.on('connection', (socket) => {
       rooms[room].currentTurn = 0;
     }
     // Pubblica il match se non già pubblicato e confermato
-    const publishStart = Date.now();
     ensurePublished(room);
-    const publishTime = Date.now() - publishStart;
-    
-    const persistStart = Date.now();
     persistRoomState(room);
-    const persistTime = Date.now() - persistStart;
-    
     io.to(room).emit('match-settings', { settings });
     emitMatchesUpdate();
-    
-    const eventTime = Date.now() - eventStart;
-    if (eventTime > 50 || publishTime > 30 || persistTime > 30) {
-      console.log(`[PERF] match-settings room=${room}: total=${eventTime}ms publish=${publishTime}ms persist=${persistTime}ms`);
-    }
   });
 
   socket.on('start-match', ({ room }) => {
@@ -1822,9 +1713,6 @@ io.on('connection', (socket) => {
     const roomState = rooms[room];
     if (!roomState) return;
     if (roomState.matchEnded) return;
-    
-    // Track activity per cleanup
-    roomState.lastActivityTime = Date.now();
 
     // --- On-site/local only: enforce who can write scores ---
     // Online matches remain unchanged.
@@ -2339,8 +2227,6 @@ loadAllStates();
 // Esegui prune all'avvio e ogni 24h
 pruneOldMatches();
 setInterval(pruneOldMatches, 24 * 60 * 60 * 1000);
-// Cleanup rooms inattive ogni 5 minuti
-setInterval(cleanupInactiveRooms, ROOM_CLEANUP_INTERVAL_MS);
 
 server.listen(4000, '0.0.0.0', () => {
   console.log(`Signaling server ${usingHttps ? 'HTTPS' : 'HTTP'} in ascolto sulla porta 4000`);
