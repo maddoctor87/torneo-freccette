@@ -6,6 +6,15 @@ export default defineConfig({
   base: '/freccette/',
   build: {
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-socket': ['socket.io-client'],
+          'vendor-form': ['react-hook-form'],
+        }
+      }
+    }
   },
   plugins: [
     react(),
