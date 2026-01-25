@@ -62,6 +62,8 @@ export default function SingleMatchRoomLocal({ user }) {
   const [turnBuffer, setTurnBuffer] = useState(null);
   const [scoreError, setScoreError] = useState('');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [matchNotFound, setMatchNotFound] = useState(false);
+  const [matchLoadError, setMatchLoadError] = useState('');
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
