@@ -4,7 +4,6 @@ import path from 'path';
 import http from 'http';
 import https from 'https';
 import express from 'express';
-import helmet from 'helmet';
 import { Server } from 'socket.io';
 import sqlite3 from 'sqlite3';
 import jwt from 'jsonwebtoken';
@@ -45,10 +44,6 @@ function isValidRoomId(value) {
 
 // Express per API REST
 const app = express();
-app.use(helmet({
-  contentSecurityPolicy: false,
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
-}));
 app.use(express.json());
 
 const publishedMatches = []; // [{ id, roomName, creator, maxPlayers, createdAt, playersCount }]
@@ -215,7 +210,6 @@ storageDb.serialize(() => {
     usersDb.run(`ALTER TABLE users ADD COLUMN online INTEGER DEFAULT 0`, () => {});
     // Fonte di verità: se il signaling riparte, nessuna connessione è attiva → resetta online.
     usersDb.run('UPDATE users SET online = 0', [], () => {});
-    // Tabelle rating globale
     usersDb.run(
       `CREATE TABLE IF NOT EXISTS user_ratings (
         user_id INTEGER UNIQUE,
@@ -238,94 +232,7 @@ storageDb.serialize(() => {
         updated_at TEXT
       )`
     );
-    // Seasons rating (metadati, condivisi con il backend principale)
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS rating_seasons (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT,
-        status TEXT DEFAULT 'active',
-        started_at TEXT,
-        ended_at TEXT,
-        planned_start_date TEXT,
-        duration_months INTEGER
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS rating_season_results (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        sr_301 REAL,
-        sr_501 REAL,
-        matches_301 INTEGER,
-        matches_501 INTEGER,
-        overall REAL,
-        rank_overall INTEGER,
-        created_at TEXT,
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_season_ratings (
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        sr_301 REAL DEFAULT 1500,
-        sr_501 REAL DEFAULT 1500,
-        matches_301 INTEGER DEFAULT 0,
-        matches_501 INTEGER DEFAULT 0,
-        updated_at TEXT,
-        PRIMARY KEY (season_id, nickname),
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_season_stats (
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        total_points INTEGER DEFAULT 0,
-        total_darts INTEGER DEFAULT 0,
-        points_first9 INTEGER DEFAULT 0,
-        darts_first9 INTEGER DEFAULT 0,
-        matches INTEGER DEFAULT 0,
-        updated_at TEXT,
-        PRIMARY KEY (season_id, nickname),
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
   });
-}
-
-function getActiveSeasonId(cb) {
-  if (!usersDb) return cb(null, null);
-  usersDb.get(
-    "SELECT id, planned_start_date, duration_months, started_at FROM rating_seasons WHERE status = 'active' ORDER BY started_at DESC LIMIT 1",
-    [],
-    (err, row) => {
-      if (err) return cb(err);
-      if (!row) return cb(null, null);
-      const now = new Date();
-      let start = null;
-      if (row.planned_start_date) {
-        const d = new Date(row.planned_start_date);
-        if (!Number.isNaN(d.getTime())) start = d;
-      }
-      if (!start && row.started_at) {
-        const d2 = new Date(row.started_at);
-        if (!Number.isNaN(d2.getTime())) start = d2;
-      }
-      if (!start || now < start) {
-        return cb(null, null);
-      }
-      if (Number.isFinite(row.duration_months) && row.duration_months > 0) {
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + row.duration_months);
-        if (now >= end) {
-          return cb(null, null);
-        }
-      }
-      cb(null, row.id);
-    }
-  );
 }
 
 function emitMatchesUpdate() {
@@ -612,33 +519,6 @@ function ensureUserRating(nickname, cb) {
   });
 }
 
-function ensureSeasonRating(seasonId, nickname, cb) {
-  if (!usersDb) return cb(null, null);
-  if (!seasonId || !nickname) return cb(new Error('seasonId o nickname mancanti'));
-  usersDb.get(
-    'SELECT * FROM user_season_ratings WHERE season_id = ? AND nickname = ?',
-    [seasonId, nickname],
-    (err, row) => {
-      if (err) return cb(err);
-      if (row) return cb(null, row);
-      const now = new Date().toISOString();
-      usersDb.run(
-        `INSERT OR IGNORE INTO user_season_ratings (season_id, nickname, sr_301, sr_501, matches_301, matches_501, updated_at)
-         VALUES (?, ?, 1500, 1500, 0, 0, ?)`,
-        [seasonId, nickname, now],
-        (insertErr) => {
-          if (insertErr) return cb(insertErr);
-          usersDb.get(
-            'SELECT * FROM user_season_ratings WHERE season_id = ? AND nickname = ?',
-            [seasonId, nickname],
-            (err2, newRow) => cb(err2, newRow)
-          );
-        }
-      );
-    }
-  );
-}
-
 function updateRating(mode, playerA, playerB, scoreA, scoreB, bestOf) {
   return new Promise((resolve) => {
     ensureUserRating(playerA, (errA, raRow) => {
@@ -665,39 +545,7 @@ function updateRating(mode, playerA, playerB, scoreA, scoreB, bestOf) {
             usersDb.run(
               `UPDATE user_ratings SET ${key} = ?, ${matchesKey} = ${matchesKey} + 1, updated_at = ? WHERE nickname = ?`,
               [RbNew, now, playerB],
-              () => {
-                // Aggiorna anche il rating di season, se esiste una season attiva
-                getActiveSeasonId((seasonErr, seasonId) => {
-                  if (seasonErr || !seasonId) return resolve();
-                  ensureSeasonRating(seasonId, playerA, (errSa, saRow) => {
-                    ensureSeasonRating(seasonId, playerB, (errSb, sbRow) => {
-                      if (errSa || errSb) return resolve();
-                      const SaKey = key;
-                      const SaMatchesKey = matchesKey;
-                      const SaRa = saRow?.[SaKey] ?? 1500;
-                      const SaRb = sbRow?.[SaKey] ?? 1500;
-                      const SaKaBase = (saRow?.[SaMatchesKey] ?? 0) < 10 ? 48 : 32;
-                      const SaKbBase = (sbRow?.[SaMatchesKey] ?? 0) < 10 ? 48 : 32;
-                      const Ea2 = 1 / (1 + Math.pow(10, (SaRb - SaRa) / 400));
-                      const Eb2 = 1 / (1 + Math.pow(10, (SaRa - SaRb) / 400));
-                      const RaSeasonNew = SaRa + SaKaBase * weight * (Sa - Ea2);
-                      const RbSeasonNew = SaRb + SaKbBase * weight * (Sb - Eb2);
-                      const now2 = new Date().toISOString();
-                      usersDb.run(
-                        `UPDATE user_season_ratings SET ${SaKey} = ?, ${SaMatchesKey} = ${SaMatchesKey} + 1, updated_at = ? WHERE season_id = ? AND nickname = ?`,
-                        [RaSeasonNew, now2, seasonId, playerA],
-                        () => {
-                          usersDb.run(
-                            `UPDATE user_season_ratings SET ${SaKey} = ?, ${SaMatchesKey} = ${SaMatchesKey} + 1, updated_at = ? WHERE season_id = ? AND nickname = ?`,
-                            [RbSeasonNew, now2, seasonId, playerB],
-                            () => resolve()
-                          );
-                        }
-                      );
-                    });
-                  });
-                });
-              }
+              () => resolve()
             );
           }
         );
@@ -724,7 +572,6 @@ function updateUserStatsFromLog(roomState) {
   const now = new Date().toISOString();
   const matchId = roomState.log?.room || roomState.roomName || roomState.id || `match-${now}`;
   const mode = (roomState.settings?.gameType || '').includes('301') ? '301' : (roomState.settings?.gameType || '501');
-  const statsByPlayer = {};
   players.forEach(player => {
     const playerTurns = turns.filter(t => t.player === player);
     const perDart = [];
@@ -760,13 +607,6 @@ function updateUserStatsFromLog(roomState) {
     });
     const avg = totalDarts > 0 ? (totalPoints / totalDarts) * 3 : null;
     const first9Avg = darts9 > 0 ? (points9 / darts9) * 3 : null;
-    statsByPlayer[player] = {
-      avg,
-      first9: first9Avg,
-      totalPoints,
-      totalDarts,
-      mode
-    };
     usersDb.run(
       `INSERT INTO user_stats (nickname, total_points, total_darts, points_first9, darts_first9, matches, updated_at)
        VALUES (?, ?, ?, ?, ?, 1, ?)
@@ -786,62 +626,17 @@ function updateUserStatsFromLog(roomState) {
       [player, matchId, mode, avg, first9Avg, totalPoints, totalDarts, roomState.log?.matchEnd || now]
     );
     const perLeg = Object.entries(perLegMap).map(([leg, pts]) => ({ leg: Number(leg), points: pts }));
-      const details = JSON.stringify({
-        dartScores: perDart,
-        turnScores: perTurn,
-        legScores: perLeg,
-        matchScore: totalPoints
-      });
+    const details = JSON.stringify({
+      dartScores: perDart,
+      turnScores: perTurn,
+      legScores: perLeg,
+      matchScore: totalPoints
+    });
     usersDb.run(
       `UPDATE user_match_history SET details = ? WHERE nickname = ? AND match_id = ?`,
       [details, player, matchId]
     );
-    // Stats per season, se esiste una season attiva
-    getActiveSeasonId((seasonErr, seasonId) => {
-      if (seasonErr || !seasonId) return;
-      usersDb.run(
-        `INSERT INTO user_season_stats (season_id, nickname, total_points, total_darts, points_first9, darts_first9, matches, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-         ON CONFLICT(season_id, nickname) DO UPDATE SET
-           total_points = total_points + excluded.total_points,
-           total_darts = total_darts + excluded.total_darts,
-           points_first9 = points_first9 + excluded.points_first9,
-           darts_first9 = darts_first9 + excluded.darts_first9,
-           matches = matches + 1,
-           updated_at = excluded.updated_at`,
-        [seasonId, player, totalPoints, totalDarts, points9, darts9, now]
-      );
-    });
   });
-  // Aggiorna anche il riepilogo nel log, se presente
-  if (roomState.log && typeof roomState.log === 'object') {
-    const summary = roomState.log.summary || {};
-    const perPlayer = summary.perPlayer || {};
-    const playersList = Array.isArray(summary.players) && summary.players.length > 0
-      ? summary.players
-      : players;
-    playersList.forEach(p => {
-      const s = statsByPlayer[p];
-      perPlayer[p] = s ? {
-        avg: typeof s.avg === 'number' ? s.avg : 0,
-        first9: typeof s.first9 === 'number' ? s.first9 : 0,
-        totalPoints: s.totalPoints || 0,
-        totalDarts: s.totalDarts || 0,
-        mode
-      } : (perPlayer[p] || {
-        avg: 0,
-        first9: 0,
-        totalPoints: 0,
-        totalDarts: 0,
-        mode
-      });
-    });
-    roomState.log.summary = {
-      players: playersList,
-      perPlayer
-    };
-  }
-  return statsByPlayer;
 }
 
 function persistRoomState(room) {
@@ -936,17 +731,13 @@ function loadAllStates() {
         if (row.finished) {
           const exists = completedMatches.find(m => m.id === row.id || m.roomName === row.id);
           if (!exists) {
-            const mode = (data.settings?.gameType || '').includes('301') ? '301' : '501';
             completedMatches.push({
               id: row.id,
               roomName: row.id,
               creator: data.creator || data.players?.[0] || 'player1',
               winner: data.winner || null,
               legs: data.legs || {},
-              finishedAt: data.finishedAt || data.updatedAt || new Date().toISOString(),
-              players: Array.isArray(data.players) ? [...data.players] : [],
-              stats: null,
-              mode
+              finishedAt: data.finishedAt || data.updatedAt || new Date().toISOString()
             });
           }
         } else {
@@ -993,27 +784,9 @@ app.get('/single-matches/:id/log', (req, res) => {
 
   const logPath = getLogPath(id);
   if (!fs.existsSync(logPath)) {
-    let log = rooms[id]?.log;
-    if (!log || typeof log !== 'object') {
-      log = {
-        room: id,
-        turns: [],
-        legDurations: [],
-        matchStart: null,
-        matchEnd: null,
-        summary: {
-          players: [],
-          // Per-player: verrà popolato a fine match; template iniziale a 0
-          perPlayer: {}
-        }
-      };
-      if (!rooms[id]) {
-        rooms[id] = { roomName: id };
-      }
-      rooms[id].log = log;
-    }
-    persistLog(id);
-    return res.json(log);
+    const log = rooms[id]?.log;
+    if (log) return res.json(log);
+    return res.status(404).json({ error: 'Log non trovato' });
   }
   try {
     const data = JSON.parse(fs.readFileSync(logPath, 'utf8'));
@@ -1124,8 +897,7 @@ app.post('/tournament-matches', (req, res) => {
       creator: null,
       matchStarted: false,
       scores: {},
-      playerRoles: {},
-      log: { turns: [] }
+      playerRoles: {}
     };
   }
 
@@ -1797,8 +1569,6 @@ io.on('connection', (socket) => {
       if (hasWinner) {
         roomState.matchEnded = true;
         roomState.winner = player;
-        const mode = (roomState.settings?.gameType || '').includes('301') ? '301' : '501';
-        const perPlayerStats = updateUserStatsFromLog(roomState) || {};
         if (!roomState.isTournamentMatch) {
           const idx = publishedMatches.findIndex(m => m.id === room || m.roomName === room);
           if (idx !== -1) publishedMatches.splice(idx, 1);
@@ -1808,10 +1578,7 @@ io.on('connection', (socket) => {
             creator: roomState.creator || roomState.players?.[0] || 'player1',
             winner: player,
             legs: { ...(roomState.legs || {}) },
-            finishedAt: new Date().toISOString(),
-            players: Array.isArray(roomState.players) ? [...roomState.players] : [],
-            stats: perPlayerStats,
-            mode
+            finishedAt: new Date().toISOString()
           });
           roomState.published = false;
         }
@@ -1828,6 +1595,7 @@ io.on('connection', (socket) => {
         removeAvFile(room);
         io.to(room).emit('match-ended', { winner: player, legs: roomState.legs, startRule: roomState.settings?.startRule, startWinner: roomState.settings?.startWinner || null });
         emitMatchesUpdate();
+        const mode = (roomState.settings?.gameType || '').includes('301') ? '301' : '501';
         const bestOf = Number(roomState.settings?.bestOf) || 3;
         const legs = roomState.legs || {};
         const players = roomState.players || [];
@@ -1843,6 +1611,7 @@ io.on('connection', (socket) => {
             updateRating(mode, a, b, scoreA, scoreB, bestOf);
           }
         }
+        updateUserStatsFromLog(roomState);
         persistRoomState(room);
         return;
       }

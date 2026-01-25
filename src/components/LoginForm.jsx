@@ -25,7 +25,6 @@ function LoginForm({ onLogin }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(loginBody),
-        credentials: 'include',
       });
 
       const contentType = response.headers.get('content-type');

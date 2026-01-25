@@ -64,8 +64,6 @@ export default function SingleMatchRoom({ user }) {
   const [turnBuffer, setTurnBuffer] = useState(null);
   const [scoreError, setScoreError] = useState('');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [matchNotFound, setMatchNotFound] = useState(false);
-  const [matchLoadError, setMatchLoadError] = useState('');
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -346,20 +344,11 @@ export default function SingleMatchRoom({ user }) {
           setPlayMode(match.play_mode || 'online');
           setPlayers(match.players || []);
           setSettingsLoaded(true);
-          setMatchNotFound(false);
-        } else if (response.status === 404) {
-          // Partita non trovata - reindirizza subito
-          setMatchNotFound(true);
-          setTimeout(() => navigate('/dashboard', { replace: true }), 500);
-        } else {
-          // Errore nel caricamento - reindirizza
-          setMatchLoadError('Errore nel caricamento della partita');
-          setTimeout(() => navigate('/dashboard', { replace: true }), 500);
         }
       } catch (err) {
         console.error('Errore caricamento match:', err);
-        // Errore nella richiesta - reindirizza
-        setTimeout(() => navigate('/dashboard', { replace: true }), 500);
+        // Continua con i parametri della query string come fallback
+        setSettingsLoaded(true);
       }
     };
     
@@ -499,60 +488,34 @@ export default function SingleMatchRoom({ user }) {
 
   const startLocalMedia = async () => {
     if (isLocal) return;
-    const buildConstraints = (usePreferredDevices) => {
-      const resolution = {};
+    try {
+      const resObj = {};
       if (videoResolution && videoResolution.includes('x')) {
         const [w, h] = videoResolution.split('x').map(Number);
         if (w && h) {
-          resolution.width = { ideal: w };
-          resolution.height = { ideal: h };
+          resObj.width = { ideal: w };
+          resObj.height = { ideal: h };
         }
       }
       if (videoFps) {
         const fpsNum = Number(videoFps);
-        if (!Number.isNaN(fpsNum) && fpsNum > 0) resolution.frameRate = { ideal: fpsNum };
+        if (!Number.isNaN(fpsNum) && fpsNum > 0) resObj.frameRate = { ideal: fpsNum };
       }
-      const useSpecific = !!usePreferredDevices;
-      return {
-        audio: useSpecific && selectedMic ? { deviceId: selectedMic } : true,
-        video: useSpecific && selectedCam
-          ? { deviceId: selectedCam, ...resolution }
-          : (Object.keys(resolution).length ? resolution : true)
+      const constraints = {
+        audio: selectedMic ? { deviceId: selectedMic } : true,
+        video: selectedCam ? { deviceId: selectedCam, ...resObj } : Object.keys(resObj).length ? resObj : true
       };
-    };
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(buildConstraints(true));
-      stream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-      stream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // Applica preferenze correnti (mute/video) ai track locali
+      stream.getAudioTracks().forEach(t => { t.enabled = audioEnabled; });
+      stream.getVideoTracks().forEach(t => { t.enabled = videoEnabled; });
       setLocalStream(stream);
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       setCamFeeds(prev => ({ ...prev, local: { stream, role: currentRole, nickname: effectiveNickname } }));
-      setScoreError('');
-    } catch (err) {
-      const message = String(err?.message || '');
-      const name = err?.name || '';
-      try {
-        if (
-          name === 'NotFoundError' ||
-          name === 'OverconstrainedError' ||
-          /not be found here/i.test(message)
-        ) {
-          const fallbackStream = await navigator.mediaDevices.getUserMedia(buildConstraints(false));
-          fallbackStream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-          fallbackStream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
-          setLocalStream(fallbackStream);
-          if (localVideoRef.current) localVideoRef.current.srcObject = fallbackStream;
-          setCamFeeds(prev => ({ ...prev, local: { stream: fallbackStream, role: currentRole, nickname: effectiveNickname } }));
-          setScoreError('');
-          return;
-        }
-      } catch (fallbackErr) {
-        setScoreError(`Errore accesso media: ${fallbackErr?.message || fallbackErr?.name || 'Errore sconosciuto'}`);
-        return;
-      }
-      setScoreError(`Errore accesso media: ${err?.message || err?.name || 'Errore sconosciuto'}`);
-    }
-  };
+  } catch (err) {
+    setScoreError(`Errore accesso media: ${err.message}`);
+  }
+};
 
   useEffect(() => {
     if (isLocal) return;
@@ -716,6 +679,7 @@ export default function SingleMatchRoom({ user }) {
     const createPeerConnection = (peerId) => {
       const pc = new RTCPeerConnection({
         iceServers: STUN_SERVERS,
+        bundlePolicy: 'max-bundle',
         iceTransportPolicy: ICE_POLICY
       });
       pc._peerId = peerId; // keep peer id for late renegotiation
@@ -2006,19 +1970,23 @@ function LayoutBeta00({
   }, [currentRemaining, checkoutMap]);
 
   const computeStats = (player) => {
-    const s = matchStats?.[player];
-    if (!s) return { avg: null, first9Avg: null };
-    // matchStats calcola totalScored/dartsThrown e distribuzioni; qui deriviamo solo le medie
-    const avg = s.dartsThrown > 0 ? (s.totalScored / s.dartsThrown) * 3 : null;
-    // First 9 approssimata: usa i primi 3 turnTotals (9 frecce) se presenti
-    let first9Avg = null;
-    const tt = Array.isArray(s.turnTotals) ? s.turnTotals : [];
-    if (tt.length > 0) {
-      const firstN = tt.slice(0, 3); // fino a 9 frecce
-      const sum = firstN.reduce((a, b) => a + (Number(b) || 0), 0);
-      const darts = firstN.length * 3;
-      if (darts > 0) first9Avg = (sum / darts) * 3;
-    }
+    const turns = (turnHistory || []).filter(t => t.player === player);
+    const dartValues = [];
+    turns.forEach(t => {
+      const vals = Array.isArray(t.throws) && t.throws.length > 0
+        ? t.throws
+        : new Array(3).fill((Number(t.scored) || 0) / 3);
+      vals.forEach(v => {
+        const valNum = typeof v === 'object' ? Number(v?.score ?? 0) : Number(v);
+        dartValues.push(Number.isFinite(valNum) ? valNum : 0);
+      });
+    });
+    const totalDarts = dartValues.length;
+    const totalScored = dartValues.reduce((a, b) => a + b, 0);
+    const avg = totalDarts > 0 ? (totalScored / totalDarts) * 3 : null;
+    const dartsUsed = Math.min(9, totalDarts);
+    const first9Points = dartValues.slice(0, 9).reduce((a, b) => a + b, 0);
+    const first9Avg = dartsUsed > 0 ? (first9Points / dartsUsed) * 3 : null;
     return { avg, first9Avg };
   };
 

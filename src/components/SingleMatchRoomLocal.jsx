@@ -62,8 +62,6 @@ export default function SingleMatchRoomLocal({ user }) {
   const [turnBuffer, setTurnBuffer] = useState(null);
   const [scoreError, setScoreError] = useState('');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [matchNotFound, setMatchNotFound] = useState(false);
-  const [matchLoadError, setMatchLoadError] = useState('');
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -438,60 +436,34 @@ export default function SingleMatchRoomLocal({ user }) {
 
   const startLocalMedia = async () => {
     if (isLocal) return;
-    const buildConstraints = (usePreferredDevices) => {
-      const resolution = {};
+    try {
+      const resObj = {};
       if (videoResolution && videoResolution.includes('x')) {
         const [w, h] = videoResolution.split('x').map(Number);
         if (w && h) {
-          resolution.width = { ideal: w };
-          resolution.height = { ideal: h };
+          resObj.width = { ideal: w };
+          resObj.height = { ideal: h };
         }
       }
       if (videoFps) {
         const fpsNum = Number(videoFps);
-        if (!Number.isNaN(fpsNum) && fpsNum > 0) resolution.frameRate = { ideal: fpsNum };
+        if (!Number.isNaN(fpsNum) && fpsNum > 0) resObj.frameRate = { ideal: fpsNum };
       }
-      const useSpecific = !!usePreferredDevices;
-      return {
-        audio: useSpecific && selectedMic ? { deviceId: selectedMic } : true,
-        video: useSpecific && selectedCam
-          ? { deviceId: selectedCam, ...resolution }
-          : (Object.keys(resolution).length ? resolution : true)
+      const constraints = {
+        audio: selectedMic ? { deviceId: selectedMic } : true,
+        video: selectedCam ? { deviceId: selectedCam, ...resObj } : Object.keys(resObj).length ? resObj : true
       };
-    };
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(buildConstraints(true));
-      stream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-      stream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // Applica preferenze correnti (mute/video) ai track locali
+      stream.getAudioTracks().forEach(t => { t.enabled = audioEnabled; });
+      stream.getVideoTracks().forEach(t => { t.enabled = videoEnabled; });
       setLocalStream(stream);
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       setCamFeeds(prev => ({ ...prev, local: { stream, role: currentRole, nickname: effectiveNickname } }));
-      setScoreError('');
-    } catch (err) {
-      const message = String(err?.message || '');
-      const name = err?.name || '';
-      try {
-        if (
-          name === 'NotFoundError' ||
-          name === 'OverconstrainedError' ||
-          /not be found here/i.test(message)
-        ) {
-          const fallbackStream = await navigator.mediaDevices.getUserMedia(buildConstraints(false));
-          fallbackStream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-          fallbackStream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
-          setLocalStream(fallbackStream);
-          if (localVideoRef.current) localVideoRef.current.srcObject = fallbackStream;
-          setCamFeeds(prev => ({ ...prev, local: { stream: fallbackStream, role: currentRole, nickname: effectiveNickname } }));
-          setScoreError('');
-          return;
-        }
-      } catch (fallbackErr) {
-        setScoreError(`Errore accesso media: ${fallbackErr?.message || fallbackErr?.name || 'Errore sconosciuto'}`);
-        return;
-      }
-      setScoreError(`Errore accesso media: ${err?.message || err?.name || 'Errore sconosciuto'}`);
-    }
-  };
+  } catch (err) {
+    setScoreError(`Errore accesso media: ${err.message}`);
+  }
+};
 
   useEffect(() => {
     if (isLocal) return;
@@ -655,6 +627,7 @@ export default function SingleMatchRoomLocal({ user }) {
     const createPeerConnection = (peerId) => {
       const pc = new RTCPeerConnection({
         iceServers: STUN_SERVERS,
+        bundlePolicy: 'max-bundle',
         iceTransportPolicy: ICE_POLICY
       });
       pc._peerId = peerId; // keep peer id for late renegotiation
