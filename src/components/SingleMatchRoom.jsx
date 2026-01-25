@@ -86,7 +86,6 @@ export default function SingleMatchRoom({ user }) {
   const [lastScoreNotice, setLastScoreNotice] = useState('');
   const [lastScores, setLastScores] = useState({});
   const [lastThrows, setLastThrows] = useState({});
-  const [liveStats, setLiveStats] = useState({});
   const turnAccumRef = useRef({});
   const currentTurnRef = useRef(turnIdx);
   const inRuleTouchedRef = useRef(false);
@@ -103,8 +102,6 @@ export default function SingleMatchRoom({ user }) {
     { label: '60 - 79', min: 60, max: 79 },
     { label: '0 - 59', min: 0, max: 59 }
   ]), []);
-  // Statistiche dettagliate derivate dal log.
-  // Per evitare pesi inutili durante il match, calcolale solo a match concluso.
   const matchStats = useMemo(() => {
     const stats = {};
     players.forEach(p => {
@@ -120,7 +117,7 @@ export default function SingleMatchRoom({ user }) {
         playedLegs: legs?.[p] ?? null
       };
     });
-    if (!Array.isArray(turnHistory) || !matchEnded) return stats;
+    if (!Array.isArray(turnHistory)) return stats;
     // normalizza: unisci entry consecutive dello stesso player/leg (stayOnTurn)
     const normalized = [];
     (turnHistory || []).forEach(t => {
@@ -1889,18 +1886,6 @@ function LayoutBeta00({
     turnAccumRef.current = {};
   }, [scores]);
 
-  // Stats live dal server (evento match-stats)
-  useEffect(() => {
-    const handler = ({ room, stats }) => {
-      if (!room || room !== roomName) return;
-      if (stats && typeof stats === 'object') {
-        setLiveStats(stats);
-      }
-    };
-    socket.on('match-stats', handler);
-    return () => socket.off('match-stats', handler);
-  }, [roomName]);
-
   // Ricevi aggiornamenti dagli altri client
   useEffect(() => {
     const onScore = ({ player, score, scored, throws, turnThrows, bust }) => {
@@ -2021,10 +2006,19 @@ function LayoutBeta00({
   }, [currentRemaining, checkoutMap]);
 
   const computeStats = (player) => {
-    const s = liveStats?.[player];
+    const s = matchStats?.[player];
     if (!s) return { avg: null, first9Avg: null };
-    const avg = typeof s.avg === 'number' ? s.avg : null;
-    const first9Avg = typeof s.first9 === 'number' ? s.first9 : null;
+    // matchStats calcola totalScored/dartsThrown e distribuzioni; qui deriviamo solo le medie
+    const avg = s.dartsThrown > 0 ? (s.totalScored / s.dartsThrown) * 3 : null;
+    // First 9 approssimata: usa i primi 3 turnTotals (9 frecce) se presenti
+    let first9Avg = null;
+    const tt = Array.isArray(s.turnTotals) ? s.turnTotals : [];
+    if (tt.length > 0) {
+      const firstN = tt.slice(0, 3); // fino a 9 frecce
+      const sum = firstN.reduce((a, b) => a + (Number(b) || 0), 0);
+      const darts = firstN.length * 3;
+      if (darts > 0) first9Avg = (sum / darts) * 3;
+    }
     return { avg, first9Avg };
   };
 
