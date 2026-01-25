@@ -495,6 +495,56 @@ function finalizeTurn(room, state, options = {}) {
   };
   state.log.turns.push(summary);
   persistLog(room);
+  // Aggiorna stats live per questo turno (server-side) ed emette match-stats
+  try {
+    if (!state.statsLive) state.statsLive = {};
+    const player = summary.player;
+    const throwsArr = Array.isArray(summary.throws) ? summary.throws : [];
+    const turnTotal = Number(summary.scored) || 0;
+    const dartsInTurn = throwsArr.length > 0 ? throwsArr.length : (turnTotal > 0 ? 3 : 0);
+    const mode = (state.settings?.gameType || '').includes('301') ? '301' : '501';
+    const prev = state.statsLive[player] || {
+      totalPoints: 0,
+      totalDarts: 0,
+      avg: 0,
+      first9: 0,
+      first9Points: 0,
+      first9Darts: 0,
+      highest: 0,
+      mode
+    };
+    const totalPoints = prev.totalPoints + turnTotal;
+    const totalDarts = prev.totalDarts + dartsInTurn;
+    let first9Points = prev.first9Points;
+    let first9Darts = prev.first9Darts;
+    if (dartsInTurn > 0 && first9Darts < 9) {
+      const remaining = 9 - first9Darts;
+      const take = Math.min(remaining, dartsInTurn);
+      const perDart = dartsInTurn > 0 ? (turnTotal / dartsInTurn) : 0;
+      first9Points += perDart * take;
+      first9Darts += take;
+    }
+    const avg = totalDarts > 0 ? (totalPoints / totalDarts) * 3 : 0;
+    const first9 = first9Darts > 0 ? (first9Points / first9Darts) * 3 : 0;
+    state.statsLive[player] = {
+      totalPoints,
+      totalDarts,
+      avg,
+      first9,
+      first9Points,
+      first9Darts,
+      highest: Math.max(prev.highest || 0, turnTotal),
+      mode
+    };
+    if (ioGlobal) {
+      ioGlobal.to(room).emit('match-stats', {
+        room,
+        stats: state.statsLive
+      });
+    }
+  } catch {
+    // Non bloccare il flusso partita se fallisce il calcolo stats live
+  }
   if (ioGlobal) ioGlobal.to(room).emit('turn-complete', summary);
   return summary;
 }
@@ -1907,6 +1957,7 @@ socket.on('signal', ({ room, data }) => {
         currentTurn: state.currentTurn || 0,
         players: state.players || [],
         playerRoles: state.playerRoles || {},
+        statsLive: state.statsLive || {},
         maxPlayers: state.maxPlayers || 2,
         creator: state.creator,
         drawState: state.drawState || null,

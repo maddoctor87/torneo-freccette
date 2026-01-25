@@ -84,6 +84,7 @@ export default function SingleMatchRoom({ user }) {
   const [lastScoreNotice, setLastScoreNotice] = useState('');
   const [lastScores, setLastScores] = useState({});
   const [lastThrows, setLastThrows] = useState({});
+  const [liveStats, setLiveStats] = useState({});
   const turnAccumRef = useRef({});
   const currentTurnRef = useRef(turnIdx);
   const inRuleTouchedRef = useRef(false);
@@ -100,6 +101,8 @@ export default function SingleMatchRoom({ user }) {
     { label: '60 - 79', min: 60, max: 79 },
     { label: '0 - 59', min: 0, max: 59 }
   ]), []);
+  // Statistiche dettagliate derivate dal log.
+  // Per evitare pesi inutili durante il match, calcolale solo a match concluso.
   const matchStats = useMemo(() => {
     const stats = {};
     players.forEach(p => {
@@ -115,7 +118,7 @@ export default function SingleMatchRoom({ user }) {
         playedLegs: legs?.[p] ?? null
       };
     });
-    if (!Array.isArray(turnHistory)) return stats;
+    if (!Array.isArray(turnHistory) || !matchEnded) return stats;
     // normalizza: unisci entry consecutive dello stesso player/leg (stayOnTurn)
     const normalized = [];
     (turnHistory || []).forEach(t => {
@@ -638,16 +641,9 @@ export default function SingleMatchRoom({ user }) {
       if (!localId || !peerId) return true;
       return localId.localeCompare(peerId) > 0;
     };
-    const getRemoteUfrag = (pc) => {
-      const sdp = pc?.remoteDescription?.sdp || '';
-      const match = sdp.match(/a=ice-ufrag:([^\r\n]+)/);
-      return match ? match[1] : null;
-    };
-
     const createPeerConnection = (peerId) => {
       const pc = new RTCPeerConnection({
         iceServers: STUN_SERVERS,
-        bundlePolicy: 'max-bundle',
         iceTransportPolicy: ICE_POLICY
       });
       pc._peerId = peerId; // keep peer id for late renegotiation
@@ -1818,6 +1814,18 @@ function LayoutBeta00({
     turnAccumRef.current = {};
   }, [scores]);
 
+  // Stats live dal server (evento match-stats)
+  useEffect(() => {
+    const handler = ({ room, stats }) => {
+      if (!room || room !== roomName) return;
+      if (stats && typeof stats === 'object') {
+        setLiveStats(stats);
+      }
+    };
+    socket.on('match-stats', handler);
+    return () => socket.off('match-stats', handler);
+  }, [roomName]);
+
   // Ricevi aggiornamenti dagli altri client
   useEffect(() => {
     const onScore = ({ player, score, scored, throws, turnThrows, bust }) => {
@@ -1938,6 +1946,7 @@ function LayoutBeta00({
   }, [currentRemaining, checkoutMap]);
 
   const computeStats = (player) => {
+<<<<<<< HEAD
     const turns = (turnHistory || []).filter(t => t.player === player);
     const dartValues = [];
     turns.forEach(t => {
@@ -1955,6 +1964,12 @@ function LayoutBeta00({
     const dartsUsed = Math.min(9, totalDarts);
     const first9Points = dartValues.slice(0, 9).reduce((a, b) => a + b, 0);
     const first9Avg = dartsUsed > 0 ? (first9Points / dartsUsed) * 3 : null;
+=======
+    const s = liveStats?.[player];
+    if (!s) return { avg: null, first9Avg: null };
+    const avg = typeof s.avg === 'number' ? s.avg : null;
+    const first9Avg = typeof s.first9 === 'number' ? s.first9 : null;
+>>>>>>> 8e7f194 (feat: live stats match-stats lato server)
     return { avg, first9Avg };
   };
 
