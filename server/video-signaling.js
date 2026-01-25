@@ -198,11 +198,23 @@ function ensureDataDir() {
 }
 
 function initStorage() {
-ensureDataDir();
-sqlite3.verbose();
-storageDb = new sqlite3.Database(DB_PATH);
-storageDb.serialize(() => {
-  storageDb.run(
+  ensureDataDir();
+  sqlite3.verbose();
+  storageDb = new sqlite3.Database(DB_PATH);
+  storageDb.serialize(() => {
+    // Modalità WAL per ridurre i burst di scrittura e migliorare la concorrenza
+    storageDb.get('PRAGMA journal_mode=WAL', (err, row) => {
+      if (err) {
+        console.error('WAL storageDb failed:', err.message);
+      } else {
+        const mode = row && (row.journal_mode || row.journal || Object.values(row)[0]);
+        console.log('storageDb journal_mode:', mode);
+      }
+    });
+    storageDb.run('PRAGMA synchronous=NORMAL');
+    storageDb.run('PRAGMA busy_timeout=5000');
+    storageDb.run('PRAGMA wal_autocheckpoint=1000');
+    storageDb.run(
       `CREATE TABLE IF NOT EXISTS match_states (
         id TEXT PRIMARY KEY,
         data TEXT NOT NULL,
@@ -219,87 +231,127 @@ storageDb.serialize(() => {
   // DB utenti per rating
   usersDb = new sqlite3.Database(USERS_DB_PATH);
   usersDb.serialize(() => {
-    usersDb.run(`ALTER TABLE users ADD COLUMN online INTEGER DEFAULT 0`, () => {});
-    // Fonte di verità: se il signaling riparte, nessuna connessione è attiva → resetta online.
-    usersDb.run('UPDATE users SET online = 0', [], () => {});
-    // Tabelle rating globale
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_ratings (
-        user_id INTEGER UNIQUE,
-        nickname TEXT UNIQUE,
-        sr_301 REAL DEFAULT 1500,
-        sr_501 REAL DEFAULT 1500,
-        matches_301 INTEGER DEFAULT 0,
-        matches_501 INTEGER DEFAULT 0,
-        updated_at TEXT
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_stats (
-        nickname TEXT UNIQUE,
-        total_points INTEGER DEFAULT 0,
-        total_darts INTEGER DEFAULT 0,
-        points_first9 INTEGER DEFAULT 0,
-        darts_first9 INTEGER DEFAULT 0,
-        matches INTEGER DEFAULT 0,
-        updated_at TEXT
-      )`
-    );
-    // Seasons rating (metadati, condivisi con il backend principale)
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS rating_seasons (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT,
-        status TEXT DEFAULT 'active',
-        started_at TEXT,
-        ended_at TEXT,
-        planned_start_date TEXT,
-        duration_months INTEGER
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS rating_season_results (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        sr_301 REAL,
-        sr_501 REAL,
-        matches_301 INTEGER,
-        matches_501 INTEGER,
-        overall REAL,
-        rank_overall INTEGER,
-        created_at TEXT,
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_season_ratings (
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        sr_301 REAL DEFAULT 1500,
-        sr_501 REAL DEFAULT 1500,
-        matches_301 INTEGER DEFAULT 0,
-        matches_501 INTEGER DEFAULT 0,
-        updated_at TEXT,
-        PRIMARY KEY (season_id, nickname),
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
-    usersDb.run(
-      `CREATE TABLE IF NOT EXISTS user_season_stats (
-        season_id INTEGER NOT NULL,
-        nickname TEXT NOT NULL,
-        total_points INTEGER DEFAULT 0,
-        total_darts INTEGER DEFAULT 0,
-        points_first9 INTEGER DEFAULT 0,
-        darts_first9 INTEGER DEFAULT 0,
-        matches INTEGER DEFAULT 0,
-        updated_at TEXT,
-        PRIMARY KEY (season_id, nickname),
-        FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
-      )`
-    );
+    // Anche il DB utenti va in WAL per attenuare i picchi di I/O
+    usersDb.get('PRAGMA journal_mode=WAL', (err, row) => {
+      if (err) {
+        console.error('WAL usersDb failed:', err.message);
+      } else {
+        const mode = row && (row.journal_mode || row.journal || Object.values(row)[0]);
+        console.log('usersDb journal_mode:', mode);
+      }
+    });
+    usersDb.run('PRAGMA synchronous=NORMAL');
+    usersDb.run('PRAGMA busy_timeout=5000');
+    usersDb.run('PRAGMA wal_autocheckpoint=1000');
+
+    // Aggiungi colonna online in modo idempotente
+    usersDb.all('PRAGMA table_info(users)', (err, cols) => {
+      if (err) {
+        console.error('Errore PRAGMA table_info(users):', err.message);
+        // Anche se fallisce, prosegui con le altre inizializzazioni
+        usersDb.run('UPDATE users SET online = 0', [], () => {});
+        initUserRatingTables();
+        return;
+      }
+      const hasOnline = Array.isArray(cols) && cols.some(c => c.name === 'online');
+      const afterOnlineReady = () => {
+        // Fonte di verità: se il signaling riparte, nessuna connessione è attiva → resetta online.
+        usersDb.run('UPDATE users SET online = 0', [], () => {});
+        initUserRatingTables();
+      };
+      if (!hasOnline) {
+        usersDb.run('ALTER TABLE users ADD COLUMN online INTEGER DEFAULT 0', (alterErr) => {
+          if (alterErr) {
+            console.error('Errore aggiunta colonna online:', alterErr.message);
+          }
+          afterOnlineReady();
+        });
+      } else {
+        afterOnlineReady();
+      }
+    });
   });
+}
+
+function initUserRatingTables() {
+  if (!usersDb) return;
+  // Tabelle rating globale
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS user_ratings (
+      user_id INTEGER UNIQUE,
+      nickname TEXT UNIQUE,
+      sr_301 REAL DEFAULT 1500,
+      sr_501 REAL DEFAULT 1500,
+      matches_301 INTEGER DEFAULT 0,
+      matches_501 INTEGER DEFAULT 0,
+      updated_at TEXT
+    )`
+  );
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS user_stats (
+      nickname TEXT UNIQUE,
+      total_points INTEGER DEFAULT 0,
+      total_darts INTEGER DEFAULT 0,
+      points_first9 INTEGER DEFAULT 0,
+      darts_first9 INTEGER DEFAULT 0,
+      matches INTEGER DEFAULT 0,
+      updated_at TEXT
+    )`
+  );
+  // Seasons rating (metadati, condivisi con il backend principale)
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS rating_seasons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT,
+      status TEXT DEFAULT 'active',
+      started_at TEXT,
+      ended_at TEXT,
+      planned_start_date TEXT,
+      duration_months INTEGER
+    )`
+  );
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS rating_season_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      sr_301 REAL,
+      sr_501 REAL,
+      matches_301 INTEGER,
+      matches_501 INTEGER,
+      overall REAL,
+      rank_overall INTEGER,
+      created_at TEXT,
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )`
+  );
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS user_season_ratings (
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      sr_301 REAL DEFAULT 1500,
+      sr_501 REAL DEFAULT 1500,
+      matches_301 INTEGER DEFAULT 0,
+      matches_501 INTEGER DEFAULT 0,
+      updated_at TEXT,
+      PRIMARY KEY (season_id, nickname),
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )`
+  );
+  usersDb.run(
+    `CREATE TABLE IF NOT EXISTS user_season_stats (
+      season_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      total_points INTEGER DEFAULT 0,
+      total_darts INTEGER DEFAULT 0,
+      points_first9 INTEGER DEFAULT 0,
+      darts_first9 INTEGER DEFAULT 0,
+      matches INTEGER DEFAULT 0,
+      updated_at TEXT,
+      PRIMARY KEY (season_id, nickname),
+      FOREIGN KEY (season_id) REFERENCES rating_seasons(id)
+    )`
+  );
 }
 
 function getActiveSeasonId(cb) {
@@ -358,12 +410,17 @@ function emitMatchesUpdate() {
 function pruneOldMatches() {
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   if (storageDb) {
-    storageDb.all('SELECT id FROM match_states WHERE updated_at < ?', [cutoff], (err, rows) => {
+    // Pulisci solo i match CONCLUSI più vecchi di 30 giorni
+    storageDb.all('SELECT id, finished FROM match_states WHERE updated_at < ?', [cutoff], (err, rows) => {
       if (err) {
         console.warn('Errore lettura match obsoleti:', err.message);
         return;
       }
       (rows || []).forEach(row => {
+        if (!row.finished) {
+          // Non eliminare match ancora aperti: devono sparire solo se cancellati esplicitamente
+          return;
+        }
         const id = row.id;
         storageDb.run('DELETE FROM match_states WHERE id = ?', [id]);
         removeAvFile(id);
@@ -2339,6 +2396,11 @@ loadAllStates();
 // Esegui prune all'avvio e ogni 24h
 pruneOldMatches();
 setInterval(pruneOldMatches, 24 * 60 * 60 * 1000);
+// Checkpoint periodico WAL per evitare burst troppo grandi
+setInterval(() => {
+  if (storageDb) storageDb.run('PRAGMA wal_checkpoint(TRUNCATE)');
+  if (usersDb) usersDb.run('PRAGMA wal_checkpoint(TRUNCATE)');
+}, 5 * 60 * 1000);
 // Cleanup rooms inattive ogni 5 minuti
 setInterval(cleanupInactiveRooms, ROOM_CLEANUP_INTERVAL_MS);
 
