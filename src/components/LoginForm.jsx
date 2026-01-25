@@ -14,10 +14,12 @@ function LoginForm({ onLogin }) {
 
     try {
       // Usa fetch puro per il login!
-      const isEmail = email.includes('@');
-      const loginBody = isEmail 
-        ? { email, password }
-        : { nickname: email, password };
+      const rawEmail = email.trim();
+      const rawPassword = password.trim();
+      const isEmail = rawEmail.includes('@');
+      const loginBody = isEmail
+        ? { email: rawEmail.toLowerCase(), password: rawPassword }
+        : { nickname: rawEmail, password: rawPassword };
       
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/login`, {
         method: 'POST',
