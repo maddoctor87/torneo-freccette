@@ -372,6 +372,9 @@ export default function Profile({ user, setUser }) {
   const [bannerList, setBannerList] = useState([]);
   const [rating, setRating] = useState(null);
   const [stats, setStats] = useState(null);
+  const [ratingSeason, setRatingSeason] = useState(null);
+  const [statsSeason, setStatsSeason] = useState(null);
+  const [activeSeason, setActiveSeason] = useState(null);
   const [history, setHistory] = useState([]);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showBannerPicker, setShowBannerPicker] = useState(false);
@@ -398,6 +401,8 @@ export default function Profile({ user, setUser }) {
             });
             setRating(data.rating || null);
             setStats(data.stats || null);
+            setRatingSeason(data.ratingSeason || null);
+            setStatsSeason(data.statsSeason || null);
           }
         } catch { /* ignore */ }
       };
@@ -452,10 +457,25 @@ export default function Profile({ user, setUser }) {
         }
       } catch { /* ignore */ }
     };
+    const loadActiveSeason = async () => {
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/rating-season-active`);
+        if (!res) return;
+        if (!res.ok) {
+          setActiveSeason(null);
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        setActiveSeason(data);
+      } catch {
+        setActiveSeason(null);
+      }
+    };
     loadProfile();
     loadDevices();
     loadAssets();
     loadHistory();
+    loadActiveSeason();
   }, []);
 
   useEffect(() => {
@@ -803,7 +823,7 @@ export default function Profile({ user, setUser }) {
           </div>
 
           <div className="mt-6 bg-white rounded shadow p-4">
-            <h2 className="font-semibold text-lg mb-3">Rating & Stats</h2>
+            <h2 className="font-semibold text-lg mb-3">Rating & Stats Globali</h2>
             {rating || stats ? (
               <div className="grid md:grid-cols-3 gap-4 text-sm">
                 <div className="bg-gray-50 rounded border p-3">
@@ -831,6 +851,66 @@ export default function Profile({ user, setUser }) {
               </div>
             ) : (
               <p className="text-sm text-gray-600">Nessun dato rating/stats disponibile.</p>
+            )}
+          </div>
+
+          <div className="mt-6 bg-white rounded shadow p-4">
+            <h2 className="font-semibold text-lg mb-3">Season corrente</h2>
+            {!activeSeason && (
+              <p className="text-sm text-gray-600">Nessuna season attiva al momento.</p>
+            )}
+            {activeSeason && (
+              <div className="grid md:grid-cols-3 gap-4 text-sm">
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Info Season</div>
+                  <div>Nome: <strong>{activeSeason.name || `Season #${activeSeason.id}`}</strong></div>
+                  <div>
+                    Inizio:{' '}
+                    <strong>
+                      {activeSeason.planned_start_date
+                        ? activeSeason.planned_start_date
+                        : (activeSeason.started_at
+                            ? new Date(activeSeason.started_at).toLocaleDateString()
+                            : 'N/D')}
+                    </strong>
+                  </div>
+                  <div>
+                    Durata:{' '}
+                    <strong>
+                      {activeSeason.duration_months
+                        ? `${activeSeason.duration_months} mesi`
+                        : 'N/D'}
+                    </strong>
+                  </div>
+                  <div>Stato: <strong>{activeSeason.status}</strong></div>
+                </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Rating Season</div>
+                  {ratingSeason ? (
+                    <>
+                      <div>SR 501: <strong>{ratingSeason.sr501?.toFixed?.(1) ?? ratingSeason.sr501 ?? '1500'}</strong></div>
+                      <div>SR 301: <strong>{ratingSeason.sr301?.toFixed?.(1) ?? ratingSeason.sr301 ?? '1500'}</strong></div>
+                      <div>Match 501: {ratingSeason.matches501 ?? 0}</div>
+                      <div>Match 301: {ratingSeason.matches301 ?? 0}</div>
+                      <div>Rank Season: {ratingSeason.rankOverall ?? 'N/D'}</div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-gray-600">Ancora nessun rating di season.</div>
+                  )}
+                </div>
+                <div className="bg-gray-50 rounded border p-3">
+                  <div className="text-xs text-gray-500 uppercase mb-1">Stats Season</div>
+                  {statsSeason ? (
+                    <>
+                      <div>AVG: <strong>{statsSeason.avg ? statsSeason.avg.toFixed(1) : 'N/D'}</strong></div>
+                      <div>First 9: <strong>{statsSeason.first9 ? statsSeason.first9.toFixed(1) : 'N/D'}</strong></div>
+                      <div>Match giocati: {statsSeason.matches ?? 0}</div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-gray-600">Ancora nessun match in questa season.</div>
+                  )}
+                </div>
+              </div>
             )}
           </div>
 

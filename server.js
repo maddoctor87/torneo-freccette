@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import db from './database.js';
 import cors from 'cors';
+import helmet from 'helmet';
 import http from 'http';
 import { Server } from 'socket.io';
 
@@ -36,6 +37,10 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 app.use(express.json());
 app.use(cookieParser());
 // Reindirizza la root alla SPA sotto /freccette

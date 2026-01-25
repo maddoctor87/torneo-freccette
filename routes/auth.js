@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import rateLimit from 'express-rate-limit';
 import { body, validationResult } from 'express-validator';
 import db from '../database.js';
 import authenticateToken from '../middlewares/authenticateToken.js';
@@ -9,20 +10,39 @@ import { JWT_SECRET } from '../config/jwt.js';
 
 const router = express.Router();
 
-// Registrazione
-router.post('/register', [
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Registrazione (solo ruoli standard lato public: sempre "player")
+router.post('/register', registerLimiter, [
   body('email').isEmail().withMessage('Email non valida.'),
   body('password').isLength({ min: 6 }).withMessage('La password deve contenere almeno 6 caratteri.'),
   body('nickname').notEmpty().withMessage('Il nickname è obbligatorio.'),
-  body('role').optional().isIn(['player', 'admin']).withMessage('Ruolo non valido.'),
 ], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
-  const { email, password, nickname, role = 'player' } = req.body;
+  const { email, password, nickname } = req.body;
   try {
     const hashedPassword = await bcrypt.hash(password, 10);
     const query = `INSERT INTO users (email, password, nickname, role) VALUES (?, ?, ?, ?)`;
-    db.run(query, [email, hashedPassword, nickname, role], function (err) {
+    db.run(query, [email, hashedPassword, nickname, 'player'], function (err) {
       if (err) {
         if (err.message && err.message.includes('UNIQUE constraint failed')) {
           const field = err.message.includes('users.email') ? 'email' : 'nickname';
@@ -38,7 +58,7 @@ router.post('/register', [
 });
 
 // Login
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const { email, password, nickname } = req.body;
   
   // Permetti login con email O nickname
@@ -73,7 +93,7 @@ router.post('/login', async (req, res) => {
 });
 
 // Refresh token
-router.post('/refresh-token', (req, res) => {
+router.post('/refresh-token', refreshLimiter, (req, res) => {
   const refreshToken = req.cookies.refreshToken;
   if (!refreshToken) return res.status(401).json({ error: 'Refresh token mancante.' });
 

@@ -37,7 +37,7 @@ export default function VideoRoomCustom({ user }) {
     socket.on('peer-joined', ({ id: peerId, role: peerRole, nickname: peerNick }) => {
       if (peerId === socket.id) return;
       // Crea una nuova connessione
-      const pc = new RTCPeerConnection({ iceServers: STUN_SERVERS, iceTransportPolicy: ICE_POLICY, bundlePolicy: 'max-bundle' });
+      const pc = new RTCPeerConnection({ iceServers: STUN_SERVERS, iceTransportPolicy: ICE_POLICY });
       peerConnections[peerId] = pc;
 
       // Se sei player, aggiungi i tuoi stream
@@ -78,7 +78,7 @@ export default function VideoRoomCustom({ user }) {
     socket.on('signal', async ({ from, data }) => {
       let pc = peerConnections[from];
       if (!pc) {
-        pc = new RTCPeerConnection({ iceServers: STUN_SERVERS, iceTransportPolicy: ICE_POLICY, bundlePolicy: 'max-bundle' });
+        pc = new RTCPeerConnection({ iceServers: STUN_SERVERS, iceTransportPolicy: ICE_POLICY });
         peerConnections[from] = pc;
 
         // Se sei player, aggiungi i tuoi stream

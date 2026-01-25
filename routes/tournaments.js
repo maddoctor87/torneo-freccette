@@ -19,6 +19,14 @@ const emitUpdate = (req, id, eventType) => {
 
 const isOrganizerOrAdmin = (user, organizer) => user && (user.role === 'admin' || user.nickname === organizer);
 
+const sanitizeText = (value, maxLen = 200) => {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+};
+
 const getTournament = (id, cb) => {
   db.get('SELECT * FROM tournaments WHERE id = ?', [id], (err, row) => cb(err, row));
 };
@@ -250,6 +258,7 @@ const ensureTournamentRoom = async (req, tournament, match) => {
 // Crea torneo
 router.post('/create-tournament', authenticateToken, (req, res) => {
   const { name, startTime, gameMode, bestOf, variant, finishRule, inRule, playMode } = req.body || {};
+  const safeName = sanitizeText(name, 120);
   if (!name || !gameMode || !bestOf) return res.status(400).json({ error: 'Dati mancanti.' });
   if (bestOf % 2 === 0) return res.status(400).json({ error: 'bestOf deve essere dispari.' });
   const organizerNickname = req.user.nickname;
@@ -261,7 +270,7 @@ router.post('/create-tournament', authenticateToken, (req, res) => {
     INSERT INTO tournaments (name, start_time, game_mode, variant, best_of, finish_rule, in_rule, play_mode, organizer, published)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
   `;
-  db.run(query, [name, startTime, gameMode, gameType, Number(bestOf), resolvedFinishRule, resolvedInRule, resolvedPlayMode, organizerNickname], function (err) {
+  db.run(query, [safeName, startTime, gameMode, gameType, Number(bestOf), resolvedFinishRule, resolvedInRule, resolvedPlayMode, organizerNickname], function (err) {
     if (err) return res.status(500).json({ error: 'Errore durante la creazione del torneo.' });
     res.status(201).json({ id: this.lastID });
   });

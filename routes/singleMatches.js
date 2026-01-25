@@ -13,6 +13,14 @@ const router = express.Router();
 const TABLE = 'single_matches_v2';
 const STATI = getAllValidStates();
 
+const sanitizeText = (value, maxLen = 200) => {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+};
+
 // Assicura la tabella flessibile per i match singoli
 db.serialize(() => {
   // Crea la tabella con le colonne complete
@@ -82,13 +90,14 @@ router.post('/single-matches', authenticateToken, (req, res) => {
   const creator = req.user.nickname;
   const players = [creator];
   const status = players.length >= Number(maxPlayers) ? 'postata_avviabile' : 'postata_in_attesa';
+  const safeTitle = title ? sanitizeText(title, 120) : `Match di ${creator}`;
 
   db.run(
     `INSERT INTO ${TABLE} (id, title, creator, game_type, best_of, max_players, finish_rule, start_rule, in_rule, play_mode, status, players, settings_confirmed, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
-      title || `Match di ${creator}`,
+      safeTitle,
       creator,
       gameType,
       Number(bestOf) || 3,
@@ -107,7 +116,7 @@ router.post('/single-matches', authenticateToken, (req, res) => {
       if (err) return res.status(500).json({ error: 'Errore creazione match.' });
       res.status(201).json({
         id,
-        title: title || `Match di ${creator}`,
+        title: safeTitle,
         creator,
         gameType,
         bestOf: Number(bestOf) || 3,
