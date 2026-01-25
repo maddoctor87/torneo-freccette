@@ -14,10 +14,15 @@ function LoginForm({ onLogin }) {
 
     try {
       // Usa fetch puro per il login!
+      const isEmail = email.includes('@');
+      const loginBody = isEmail 
+        ? { email, password }
+        : { nickname: email, password };
+      
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(loginBody),
       });
 
       const contentType = response.headers.get('content-type');
@@ -49,13 +54,14 @@ function LoginForm({ onLogin }) {
         {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
         <div className="mb-4">
           <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-            Email
+            Email o Username
           </label>
           <input
-            type="email"
+            type="text"
             id="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            placeholder="nessuno@bastardi.net o mad"
             className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
             required
           />

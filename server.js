@@ -18,13 +18,19 @@ import trainingRoutes from './routes/training.js';
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'https://mad-dev.ddns.net,http://localhost:5173').split(',').map(o => o.trim()).filter(Boolean);
+// CORS: guidato da env. Default sicuro: solo localhost per dev.
+const CORS_ENV = (process.env.CORS_ORIGINS || "").trim();
+const ALLOWED_ORIGINS = (CORS_ENV && CORS_ENV !== "*")
+  ? CORS_ENV.split(",").map(o => o.trim()).filter(Boolean)
+  : ["http://localhost:5173","http://127.0.0.1:5173","https://darts-tournament.ddns.net"];
+
 const corsOptions = {
   origin: (origin, callback) => {
     if (!origin) return callback(null, true); // richieste same-origin/server-side
+    if (CORS_ENV === "*") return callback(null, true);
     return ALLOWED_ORIGINS.includes(origin)
       ? callback(null, true)
-      : callback(new Error('Origin non permessa dal server'));
+      : callback(new Error("Origin non permessa dal server"));
   },
   credentials: true,
 };
@@ -37,6 +43,7 @@ app.get('/', (_req, res) => res.redirect('/freccette'));
 // Serviamo l'app SPA sotto /freccette
 const distDir = path.join(__dirname, 'dist');
 const assetsDir = path.join(distDir, 'assets');
+const publicDir = path.join(__dirname, 'public');
 // Cache lunga per gli asset con hash
 app.use('/freccette/assets', express.static(assetsDir, { immutable: true, maxAge: '1y' }));
 // HTML senza cache per evitare bundle vecchi dopo rebuild
@@ -49,6 +56,8 @@ app.use('/freccette', express.static(distDir, {
     }
   }
 }));
+// Favicon e assets pubblici
+app.use('/', express.static(publicDir, { maxAge: '1d' }));
 
 app.use('/api', authRoutes);
 app.use('/api', tournamentRoutes);
@@ -71,9 +80,11 @@ const io = new Server(server, {
   cors: {
     origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
-    credentials: true
+    credentials: true,
+    allowEIO3: true
   },
-  path: '/socket.io'
+  path: '/app/socket.io',
+  transports: ['websocket', 'polling']
 });
 app.set('io', io);
 io.on('connection', (socket) => {
@@ -81,6 +92,8 @@ io.on('connection', (socket) => {
   console.log('Socket torneo connesso', socket.id);
 });
 
-server.listen(3000, '0.0.0.0', () => {
-  console.log('Server in ascolto sulla porta 3000');
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server in ascolto sulla porta ${PORT}`);
+  console.log(`CORS origins configurati: ${ALLOWED_ORIGINS.join(', ')}`);
 });

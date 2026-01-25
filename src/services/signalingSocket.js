@@ -10,7 +10,7 @@ import { io } from 'socket.io-client';
 const SIGNALING_URL = import.meta.env.VITE_SIGNALING_URL || window.location.origin;
 
 export const signalingSocket = io(SIGNALING_URL, {
-  path: '/socket.io',
+  path: '/app/socket.io',
   transports: ['websocket'],
   upgrade: false,
   // Always read the latest auth token when (re)connecting.

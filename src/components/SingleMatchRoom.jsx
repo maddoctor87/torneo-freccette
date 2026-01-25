@@ -326,6 +326,38 @@ export default function SingleMatchRoom({ user }) {
     setInRule(getDefaultInRule(gameType));
   }, [gameType]);
 
+  // Carica il match dal database
+  useEffect(() => {
+    const loadMatch = async () => {
+      try {
+        const response = await fetchWithAuth(`/api/single-matches/${roomName}`, {
+          method: 'GET'
+        });
+        if (response.ok) {
+          const match = await response.json();
+          setGameType(match.game_type || DEFAULT_GAME_TYPE);
+          setBestOf(match.best_of || 3);
+          setFinishRule(match.finish_rule || DEFAULT_FINISH_RULE);
+          setInRule(match.in_rule || DEFAULT_IN_RULE);
+          setStartRule(match.start_rule || DEFAULT_START_RULE);
+          setMaxPlayers(match.max_players || 2);
+          setPlayMode(match.play_mode || 'online');
+          setPlayers(match.players || []);
+          setSettingsLoaded(true);
+        }
+      } catch (err) {
+        console.error('Errore caricamento match:', err);
+        // Continua con i parametri della query string come fallback
+        setSettingsLoaded(true);
+      }
+    };
+    
+    if (roomName && !settingsLoaded) {
+      loadMatch();
+    }
+    // eslint-disable-next-line
+  }, [roomName]);
+
   // Sincronizzazione impostazioni
   useEffect(() => {
     if (currentRole === 'player1' && settingsLoaded) {
