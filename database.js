@@ -1,8 +1,6 @@
 import sqlite3 from 'sqlite3';
 
-const dbPath = process.env.DB_PATH || './users.db';
-
-const db = new sqlite3.Database(dbPath, (err) => {
+const db = new sqlite3.Database('./users.db', (err) => {
   if (err) {
     console.error('Errore durante l\'apertura del database:', err.message);
   } else {

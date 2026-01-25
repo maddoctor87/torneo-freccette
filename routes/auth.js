@@ -39,15 +39,9 @@ router.post('/register', [
 
 // Login
 router.post('/login', async (req, res) => {
-  const { email, password, nickname } = req.body;
-  
-  // Permetti login con email O nickname
-  const loginField = email || nickname;
-  const query = email 
-    ? `SELECT * FROM users WHERE email = ?`
-    : `SELECT * FROM users WHERE nickname = ?`;
-  
-  db.get(query, [loginField], async (err, user) => {
+  const { email, password } = req.body;
+  const query = `SELECT * FROM users WHERE email = ?`;
+  db.get(query, [email], async (err, user) => {
     if (err) return res.status(500).json({ error: 'Errore del server.' });
     if (!user) return res.status(401).json({ error: 'Credenziali non valide.' });
     const isPasswordValid = await bcrypt.compare(password, user.password);

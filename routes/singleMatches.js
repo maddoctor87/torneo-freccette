@@ -7,15 +7,13 @@ import {
   DEFAULT_GAME_TYPE,
   DEFAULT_START_RULE
 } from '../lib/gameRules.js';
-import { getAllValidStates } from '../lib/matchStatus.js';
 
 const router = express.Router();
 const TABLE = 'single_matches_v2';
-const STATI = getAllValidStates();
+const STATI = ['creata', 'postata', 'postata_in_attesa', 'postata_avviabile', 'sorteggio', 'in_corso', 'conclusa'];
 
 // Assicura la tabella flessibile per i match singoli
 db.serialize(() => {
-  // Crea la tabella con le colonne complete
   db.run(
     `CREATE TABLE IF NOT EXISTS ${TABLE} (
       id TEXT PRIMARY KEY,
@@ -26,8 +24,6 @@ db.serialize(() => {
       max_players INTEGER DEFAULT 2,
       finish_rule TEXT DEFAULT 'single-out',
       start_rule TEXT DEFAULT 'random',
-      in_rule TEXT DEFAULT 'any-in',
-      play_mode TEXT DEFAULT 'online',
       status TEXT DEFAULT 'postata_in_attesa',
       players TEXT DEFAULT '[]',
       settings_confirmed INTEGER DEFAULT 0,
@@ -35,26 +31,6 @@ db.serialize(() => {
       updated_at TEXT NOT NULL
     )`
   );
-  
-  // Aggiungi le colonne mancanti se non esistono (migration)
-  db.all(`PRAGMA table_info(${TABLE})`, [], (err, rows) => {
-    if (err) return;
-    const columnNames = (rows || []).map(r => r.name);
-    const requiredColumns = {
-      'in_rule': "ALTER TABLE " + TABLE + " ADD COLUMN in_rule TEXT DEFAULT 'any-in'",
-      'play_mode': "ALTER TABLE " + TABLE + " ADD COLUMN play_mode TEXT DEFAULT 'online'"
-    };
-    
-    Object.entries(requiredColumns).forEach(([col, sql]) => {
-      if (!columnNames.includes(col)) {
-        db.run(sql, (err) => {
-          if (err && !err.message.includes('duplicate column')) {
-            console.log(`Migrazione ${col}: colonna potrebbe già esistere`);
-          }
-        });
-      }
-    });
-  });
 });
 
 const mapRow = (row) => ({
@@ -72,8 +48,6 @@ router.post('/single-matches', authenticateToken, (req, res) => {
     maxPlayers = 2,
     finishRule = DEFAULT_FINISH_RULE,
     startRule = DEFAULT_START_RULE,
-    inRule = 'any-in',
-    playMode = 'online',
     settingsConfirmed = true,
   } = req.body || {};
 
@@ -84,8 +58,8 @@ router.post('/single-matches', authenticateToken, (req, res) => {
   const status = players.length >= Number(maxPlayers) ? 'postata_avviabile' : 'postata_in_attesa';
 
   db.run(
-    `INSERT INTO ${TABLE} (id, title, creator, game_type, best_of, max_players, finish_rule, start_rule, in_rule, play_mode, status, players, settings_confirmed, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${TABLE} (id, title, creator, game_type, best_of, max_players, finish_rule, start_rule, status, players, settings_confirmed, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       title || `Match di ${creator}`,
@@ -95,8 +69,6 @@ router.post('/single-matches', authenticateToken, (req, res) => {
       Number(maxPlayers) || 2,
       finishRule,
       startRule,
-      inRule,
-      playMode,
       status,
       JSON.stringify(players),
       settingsConfirmed ? 1 : 0,
@@ -114,8 +86,6 @@ router.post('/single-matches', authenticateToken, (req, res) => {
         maxPlayers: Number(maxPlayers) || 2,
         finishRule,
         startRule,
-        inRule,
-        playMode,
         status,
         players,
         settingsConfirmed: !!settingsConfirmed,
