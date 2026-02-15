@@ -1,12 +1,14 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { signalingSocket as socket } from '../services/signalingSocket';
-import { isTokenValid } from '../utils/authToken';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+import { isTokenValid } from '../services/AuthService';
+import { getSignalingUrl, API_BASE_URL } from '../config/apiConfig';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 const API_URL = import.meta.env.VITE_API_URL;
 const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`; // endpoint protetti sotto /api
-const SIGNALING_URL = resolveSignalingUrl();
+const SIGNALING_URL = getSignalingUrl();
+const MATCH_FETCH_MIN_GAP_MS = 1500;
+const COMPLETED_MATCHES_REFRESH_MS = 15000;
 
 function ChatPanel({
   className = '',
@@ -187,7 +189,9 @@ function Dashboard({ user }) {
 	    pending: false,
 	    debounceId: null,
     controller: null,
-    unmounted: false
+    unmounted: false,
+    lastFetchAt: 0,
+    lastCompletedFetchAt: 0
   });
   const playerAvg = profileDetails?.stats?.avg?.toFixed?.(1) ?? 'N/D';
 	  const playerRank = profileDetails?.rating?.rankOverall ?? 'N/D';
@@ -316,18 +320,28 @@ function Dashboard({ user }) {
       if (!contentType || !contentType.includes('application/json')) throw new Error('Risposta non valida dal server (non JSON).');
       const data = await response.json();
       setSingleMatches(data);
+      state.lastFetchAt = Date.now();
     } catch (err) {
       if (err?.name !== 'AbortError') setError(err.message);
     }
     try {
-      const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches/completed`, { signal: controller.signal });
-      if (!response.ok) throw new Error('Errore durante il recupero dei match conclusi.');
-      const contentType = response.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) throw new Error('Risposta non valida dal server (non JSON).');
-      const data = await response.json();
-      setCompletedMatches(data);
-    } catch (err) {
-      if (err?.name !== 'AbortError') setError(err.message);
+      const now = Date.now();
+      const shouldRefreshCompleted =
+        !state.lastCompletedFetchAt ||
+        (now - state.lastCompletedFetchAt) >= COMPLETED_MATCHES_REFRESH_MS;
+      if (shouldRefreshCompleted) {
+        try {
+          const response = await fetchWithAuth(`${SIGNALING_URL}/single-matches/completed`, { signal: controller.signal });
+          if (!response.ok) throw new Error('Errore durante il recupero dei match conclusi.');
+          const contentType = response.headers.get('content-type');
+          if (!contentType || !contentType.includes('application/json')) throw new Error('Risposta non valida dal server (non JSON).');
+          const data = await response.json();
+          setCompletedMatches(data);
+          state.lastCompletedFetchAt = Date.now();
+        } catch (err) {
+          if (err?.name !== 'AbortError') setError(err.message);
+        }
+      }
     } finally {
       window.clearTimeout(timeoutId);
       const cur = matchFetchRef.current;
@@ -335,7 +349,11 @@ function Dashboard({ user }) {
       cur.inFlight = false;
       if (cur.pending && !cur.unmounted) {
         cur.pending = false;
-        window.setTimeout(() => fetchMatches(), 0);
+        const elapsed = Date.now() - (cur.lastFetchAt || 0);
+        const delay = elapsed >= MATCH_FETCH_MIN_GAP_MS
+          ? 250
+          : Math.max(250, MATCH_FETCH_MIN_GAP_MS - elapsed);
+        window.setTimeout(() => fetchMatches(), delay);
       }
     }
   }, []);

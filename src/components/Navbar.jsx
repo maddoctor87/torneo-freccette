@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { API_BASE_URL } from '../config/apiConfig';
 
 function Navbar({ user, onLogout }) {
   const location = useLocation();
@@ -8,8 +9,7 @@ function Navbar({ user, onLogout }) {
   const logoSrc = import.meta.env.BASE_URL
     ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}/images/scritta.png`
     : '/images/scritta.png';
-  const API_URL = import.meta.env.VITE_API_URL;
-  const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
+  const API_ROOT = API_BASE_URL;
   const baseUrl = import.meta.env.BASE_URL ? import.meta.env.BASE_URL.replace(/\/$/, '') : '';
   const isDashboard = location.pathname === '/dashboard';
 

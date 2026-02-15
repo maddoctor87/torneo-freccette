@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { API_BASE_URL } from '../config/apiConfig';
 
-const API_URL = import.meta.env.VITE_API_URL;
-const API_ROOT = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
+const API_ROOT = API_BASE_URL;
 
 const STATUS_LABELS = {
   in_progress: 'In corso',

@@ -144,7 +144,11 @@ function App() {
             <Route path="/login" element={<LoginForm onLogin={handleLogin} setUser={setUser} />} />
             <Route path="/register" element={<RegisterForm setUser={setUser} />} />
             <Route path="/video/:roomName" element={<VideoRoomCustom user={user} />} />
-            <Route path="/single-match/create" element={<SingleMatchCreate user={user} />} />
+            <Route path="/single-match/create" element={
+              <RequireAuth user={user} redirectTo="/login">
+                <SingleMatchCreate user={user} />
+              </RequireAuth>
+            } />
             <Route path="/single-match/:roomName" element={<SingleMatchRoomRouter user={user} />} />
             <Route path="/profile" element={
               <RequireAuth>

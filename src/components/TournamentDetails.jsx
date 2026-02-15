@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { signalingSocket as socket } from '../services/signalingSocket';
 import { useParams, useNavigate } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { API_BASE_URL } from '../config/apiConfig';
 import {
   DEFAULT_GAME_TYPE,
   resolveFinishRule,
@@ -9,7 +10,7 @@ import {
   resolvePlayMode
 } from '../../lib/gameRules.js';
 
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = API_BASE_URL;
 const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
 const restructureBrackets = (flatBrackets) => {
   if (!Array.isArray(flatBrackets)) return [];

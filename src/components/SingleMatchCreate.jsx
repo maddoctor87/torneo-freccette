@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { v4 as uuidv4 } from "uuid";
+import { getToken } from "../services/AuthService";
 import {
   DEFAULT_FINISH_RULE,
   DEFAULT_GAME_TYPE,
@@ -9,6 +10,21 @@ import {
   DEFAULT_START_RULE,
   getDefaultInRule
 } from "../../lib/gameRules.js";
+
+function isAuthDebugEnabled() {
+  if (import.meta.env.VITE_AUTH_DEBUG === 'true') return true;
+  try {
+    return localStorage.getItem('authDebug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function authDebugLog(event, details = {}) {
+  if (!isAuthDebugEnabled()) return;
+  const timestamp = new Date().toISOString();
+  console.info(`[AUTH_DEBUG][${timestamp}] ${event}`, details);
+}
 
 export default function SingleMatchCreate({ user }) {
   const navigate = useNavigate();
@@ -23,6 +39,8 @@ export default function SingleMatchCreate({ user }) {
   const [playMode, setPlayMode] = useState(DEFAULT_PLAY_MODE);
   const [player1Name, setPlayer1Name] = useState(user?.nickname || "Guest1");
   const [player2Name, setPlayer2Name] = useState("Guest2");
+  const [error, setError] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
   const inRuleTouchedRef = useRef(false);
 
   useEffect(() => {
@@ -55,37 +73,91 @@ export default function SingleMatchCreate({ user }) {
     setIsCreating(true);
     
     try {
-      // Crea il match nel database
-      const response = await fetchWithAuth('/api/single-matches', {
+      // Percorso semplificato per match locali: nessuna chiamata API, solo navigazione con parametri
+      if (playMode === "local") {
+        const creator = (player1Name || nickname || "Guest1").trim();
+        const player2 = (player2Name || "Guest2").trim();
+        const matchId = uuidv4().slice(0, 8);
+
+        const query = new URLSearchParams({
+          creator,
+          gameType,
+          bestOf: String(bestOf),
+          maxPlayers: '2',
+          finishRule,
+          inRule,
+          startRule,
+          settingsConfirmed: 'true',
+          playMode,
+          nickname: nickname || user?.nickname || '',
+          player1Name: creator,
+          player2Name: player2
+        }).toString();
+
+        console.log('[SingleMatchCreate] Navigating (local mode) with params:', {
+          creator,
+          player2,
+          playMode,
+          queryString: query
+        });
+
+        navigate(`/single-match/${matchId}?${query}`, { replace: true });
+        return;
+      }
+
+      // Crea il match online nel database (richiede autenticazione)
+      const creator = nickname;
+      const url = `${import.meta.env.VITE_API_URL}/api/single-matches`;
+      const token = getToken();
+
+      const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: 'include',
         body: JSON.stringify({
           title: title || `Match di ${nickname}`,
           gameType,
           bestOf: Number(bestOf),
-          maxPlayers: playMode === "local" ? 2 : Number(maxPlayers),
+          maxPlayers: Number(maxPlayers),
           finishRule,
           startRule,
           inRule,
           playMode,
-          settingsConfirmed: true
+          settingsConfirmed: true,
+          player1Name: "",
+          player2Name: ""
         })
+      });
+      authDebugLog('single-match:create-response', {
+        status: response.status,
+        ok: response.ok,
+        hasToken: !!token,
+        userNickname: user?.nickname || null
       });
       
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          authDebugLog('single-match:create-auth-failed', {
+            status: response.status
+          });
+          setError("Sessione scaduta o non valida. Effettua di nuovo il login.");
+          return;
+        }
         throw new Error('Errore creazione match');
       }
       
       const matchData = await response.json();
       const matchId = matchData.id;
       
-      // Naviga alla room con tutti i parametri di configurazione
-      const creator = playMode === "local" ? (player1Name || nickname || "Guest1").trim() : nickname;
+      // Naviga alla room con tutti i parametri di configurazione  
       const safePlayer1 = playMode === "local" ? (player1Name || nickname || "Guest1").trim() : "";
       const safePlayer2 = playMode === "local" ? (player2Name || "Guest2").trim() : "";
       
       const query = new URLSearchParams({
-        creator,
+        creator: safePlayer1 || nickname,
         gameType,
         bestOf: String(bestOf),
         maxPlayers: playMode === "local" ? '2' : String(maxPlayers),
@@ -99,6 +171,13 @@ export default function SingleMatchCreate({ user }) {
         player2Name: safePlayer2
       }).toString();
       
+      console.log('[SingleMatchCreate] Navigating with params:', {
+        safePlayer1,
+        safePlayer2,
+        playMode,
+        queryString: query
+      });
+      
       navigate(`/single-match/${matchId}?${query}`, { replace: true });
     } catch (err) {
       setError(err.message || 'Errore nella creazione del match.');
@@ -111,6 +190,11 @@ export default function SingleMatchCreate({ user }) {
   return (
     <div className="max-w-xl mx-auto bg-white rounded shadow p-6 mt-8">
       <h1 className="text-2xl font-bold mb-4">Crea Match Singolo</h1>
+      {error && (
+        <div className="mb-4 p-3 bg-red-100 text-red-700 rounded">
+          {error}
+        </div>
+      )}
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
           <label className="block text-sm font-semibold mb-1">Titolo</label>
@@ -232,10 +316,10 @@ export default function SingleMatchCreate({ user }) {
         </div>
         <button
           type="submit"
-          className="bg-green-600 text-white px-4 py-2 rounded shadow"
-          disabled={playMode === "online" && !user?.nickname}
+          className="bg-green-600 text-white px-4 py-2 rounded shadow disabled:opacity-50"
+          disabled={isCreating || (playMode === "online" && !user?.nickname)}
         >
-          Conferma impostazioni e crea
+          {isCreating ? "Creazione in corso..." : "Conferma impostazioni e crea"}
         </button>
         {playMode === "online" && !user?.nickname && (
           <div className="text-sm text-red-600">Per la modalità online devi essere loggato.</div>

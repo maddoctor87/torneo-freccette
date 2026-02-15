@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { isTokenValid } from '../utils/authToken';
+import { isTokenValid } from '../services/AuthService';
 
 function Home() {
   const baseUrl = import.meta.env.BASE_URL?.replace(/\/$/, '') || '';
   const logoSrc = `${baseUrl}/images/logo.png`;
   const backgroundSrc = `${baseUrl}/images/sfondo.png`;
   const navigate = useNavigate();
-  const hasValidToken = isTokenValid(localStorage.getItem('token'));
+  const hasValidToken = isTokenValid();
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-cover bg-center" style={{ backgroundImage: `url('${backgroundSrc}')` }}>

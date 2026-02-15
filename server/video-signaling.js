@@ -7,6 +7,8 @@ import helmet from 'helmet';
 import { Server } from 'socket.io';
 import sqlite3 from 'sqlite3';
 import jwt from 'jsonwebtoken';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
 import { JWT_SECRET } from '../config/jwt.js';
 import {
   DEFAULT_GAME_TYPE,
@@ -16,6 +18,9 @@ import {
   resolveInRule,
   resolveStartRule
 } from '../lib/gameRules.js';
+import { computeMatchStatus } from '../lib/matchStatus.js';
+import { extractBearerToken } from '../middlewares/extractBearerToken.js';
+import { handleRefreshToken } from '../config/refreshToken.js';
 
 // Percorsi certificati Let's Encrypt (configurabili via env)
 const keyPath = process.env.SSL_KEY_PATH || '/etc/letsencrypt/live/mad-dev.ddns.net/privkey.pem';
@@ -49,6 +54,14 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(express.json());
+app.use(cookieParser());
+
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false
+});
 
 const publishedMatches = []; // [{ id, roomName, creator, maxPlayers, createdAt, playersCount }]
 const completedMatches = []; // [{ id, roomName, creator, winner, legs, finishedAt }]
@@ -476,15 +489,8 @@ function removeLogFile(room) {
 }
 
 function computeStatus(state) {
-  if (!state?.settings?.settingsConfirmed) return 'creata';
-  if (state.matchEnded) return 'conclusa';
-  if (state.matchStarted) return 'in_corso';
-  const playersCount = state.players?.length || 0;
-  const maxPlayers = state.maxPlayers || state.settings?.maxPlayers || 2;
-  if (playersCount < maxPlayers) return 'postata_in_attesa';
-  // Giocatori completi: se non è stato deciso chi inizia, fase "sorteggio"
-  if (!state.settings?.startWinner) return 'sorteggio';
-  return 'postata_avviabile';
+  // Wrapper per mantenere il vecchio nome ma delegare alla logica condivisa
+  return computeMatchStatus(state);
 }
 
 function isDoubleThrow(throwObj, scoredVal) {
@@ -1093,6 +1099,14 @@ app.get('/leaderboard', (req, res) => {
     const sortedOverall = [...withOverall].sort((a, b) => b.overall - a.overall).slice(0, 20);
     res.json({ sr301: sorted301, sr501: sorted501, overall: sortedOverall });
   });
+});
+
+// Endpoint per il refresh del token JWT (per il signaling server)
+app.post('/refresh-token', refreshLimiter, (req, res) => {
+  if (!usersDb) {
+    return res.status(500).json({ error: 'Database non disponibile.' });
+  }
+  return handleRefreshToken(req, res, usersDb);
 });
 
 function pickStartingIndex(roomState) {
@@ -1708,10 +1722,24 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('score-update', ({ room, player, scored, throws = [], nextTurn, stayOnTurn = false }) => {
+  socket.on('score-update', ({ room, player, scored, throws = [], nextTurn, stayOnTurn = false }, ack) => {
+    const respond = (payload) => {
+      if (typeof ack !== 'function') return;
+      try {
+        ack(payload);
+      } catch {
+        // ignore ack transport errors
+      }
+    };
     const roomState = rooms[room];
-    if (!roomState) return;
-    if (roomState.matchEnded) return;
+    if (!roomState) {
+      respond({ ok: false, error: 'Stanza non trovata.' });
+      return;
+    }
+    if (roomState.matchEnded) {
+      respond({ ok: false, error: 'Partita terminata.' });
+      return;
+    }
 
     // --- On-site/local only: enforce who can write scores ---
     // Online matches remain unchanged.
@@ -1722,11 +1750,13 @@ io.on('connection', (socket) => {
       if (!isController) {
         if (hasRef) {
           socket.emit('score-rejected', { message: 'Solo creatore o arbitro possono segnare in modalita on-site.', currentTurn: roomState.currentTurn });
+          respond({ ok: false, error: 'Solo creatore o arbitro possono segnare in modalita on-site.', currentTurn: roomState.currentTurn });
           return;
         }
         // Fallback: senza arbitro, ogni player puo' segnare solo per se stesso.
         if (!requester || requester !== player) {
           socket.emit('score-rejected', { message: 'Puoi segnare solo per il tuo giocatore (modalita on-site senza arbitro).', currentTurn: roomState.currentTurn });
+          respond({ ok: false, error: 'Puoi segnare solo per il tuo giocatore (modalita on-site senza arbitro).', currentTurn: roomState.currentTurn });
           return;
         }
       }
@@ -1734,12 +1764,16 @@ io.on('connection', (socket) => {
 
     const orderedPlayers = normalizePlayers(roomState);
     const playerIndex = orderedPlayers.indexOf(player);
-    if (playerIndex === -1) return;
+    if (playerIndex === -1) {
+      respond({ ok: false, error: 'Giocatore non valido.' });
+      return;
+    }
     if (!Number.isFinite(roomState.currentTurn) || roomState.currentTurn < 0 || roomState.currentTurn >= orderedPlayers.length) {
       roomState.currentTurn = 0;
     }
     if (playerIndex !== roomState.currentTurn) {
       socket.emit('score-rejected', { message: 'Non è il tuo turno', currentTurn: roomState.currentTurn });
+      respond({ ok: false, error: 'Non è il tuo turno', currentTurn: roomState.currentTurn });
       return;
     }
     ensureInState(roomState);
@@ -1749,10 +1783,14 @@ io.on('connection', (socket) => {
     const rawScore = Number(throwObj?.score ?? scored ?? 0);
     if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > 180) {
       socket.emit('score-rejected', { message: 'Inserisci solo numeri tra 0 e 180.' });
+      respond({ ok: false, error: 'Inserisci solo numeri tra 0 e 180.' });
       return;
     }
     const previous = roomState.scores?.[player];
-    if (typeof previous !== 'number') return;
+    if (typeof previous !== 'number') {
+      respond({ ok: false, error: 'Punteggio giocatore non disponibile.' });
+      return;
+    }
 
     const finishRule = resolveFinishRule(roomState.settings?.finishRule);
     const inRule = resolveInRule(roomState.settings?.gameType, roomState.settings?.inRule);
@@ -1771,7 +1809,8 @@ io.on('connection', (socket) => {
 
     const entry = {
       score: effectiveScore,
-      multiplier: Number.isFinite(Number(throwObj?.multiplier)) ? Number(throwObj.multiplier) : 1
+      multiplier: Number.isFinite(Number(throwObj?.multiplier)) ? Number(throwObj.multiplier) : 1,
+      clientThrowId: typeof throwObj?.clientThrowId === 'string' ? throwObj.clientThrowId : undefined
     };
     buffer.throws.push(entry);
     buffer.scoredSoFar += effectiveScore;
@@ -1824,6 +1863,14 @@ io.on('connection', (socket) => {
       }
       advanceTurn();
       persistRoomState(room);
+      respond({
+        ok: true,
+        bust: true,
+        player,
+        score: resetScore,
+        currentTurn: roomState.currentTurn,
+        turnThrows: []
+      });
       return;
     }
 
@@ -1893,6 +1940,13 @@ io.on('connection', (socket) => {
           }
         }
         persistRoomState(room);
+        respond({
+          ok: true,
+          player,
+          score: newScore,
+          currentTurn: roomState.currentTurn,
+          turnThrows: buffer.throws
+        });
         return;
       }
       roomState.players.forEach(p => { roomState.scores[p] = startScore; });
@@ -1924,6 +1978,13 @@ io.on('connection', (socket) => {
       });
       persistRoomState(room);
       persistLog(room);
+      respond({
+        ok: true,
+        player,
+        score: roomState.scores?.[player] ?? newScore,
+        currentTurn: roomState.currentTurn,
+        turnThrows: []
+      });
       return;
     }
     const autoAdvance = stayOnTurn && buffer.throws.length >= 3;
@@ -1934,6 +1995,13 @@ io.on('connection', (socket) => {
       advanceTurn(forcedNext);
       persistRoomState(room);
     }
+    respond({
+      ok: true,
+      player,
+      score: roomState.scores?.[player] ?? newScore,
+      currentTurn: roomState.currentTurn,
+      turnThrows: roomState.turnBuffer?.throws || []
+    });
   });
 
   socket.on('undo-throw', ({ room, player }) => {

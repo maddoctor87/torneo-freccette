@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { getToken } from '../services/AuthService';
+import { API_BASE_URL } from '../config/apiConfig';
 import {
   DEFAULT_FINISH_RULE,
   DEFAULT_IN_RULE,
@@ -8,8 +10,7 @@ import {
   getDefaultInRule
 } from '../../lib/gameRules.js';
 
-const API_URL = import.meta.env.VITE_API_URL;
-const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
+const API_BASE = API_BASE_URL;
 
 function TournamentConfiguration({ user, setUser }) {
   const [name, setName] = useState('');
@@ -27,7 +28,7 @@ function TournamentConfiguration({ user, setUser }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getToken();
     if (!token) {
       setUser(null);
       return;
@@ -98,7 +99,7 @@ function TournamentConfiguration({ user, setUser }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
+          Authorization: `Bearer ${getToken()}`,
         },
         body: JSON.stringify({
           name,
@@ -141,7 +142,7 @@ function TournamentConfiguration({ user, setUser }) {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem('token')}`,
+            Authorization: `Bearer ${getToken()}`,
           },
         }
       );

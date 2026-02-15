@@ -1,8 +1,8 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { API_BASE_URL } from '../config/apiConfig';
 import React, { useEffect, useState } from 'react';
 
-const API_URL = import.meta.env.VITE_API_URL;
-const API_BASE = API_URL.endsWith('/api') ? API_URL : `${API_URL}/api`;
+const API_BASE = API_BASE_URL;
 
 function AdminDashboard({ user }) {
   const [users, setUsers] = useState([]);

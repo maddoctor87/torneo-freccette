@@ -7,10 +7,11 @@ import {
   DEFAULT_GAME_TYPE,
   DEFAULT_START_RULE
 } from '../lib/gameRules.js';
+import { getAllValidStates } from '../lib/matchStatus.js';
 
 const router = express.Router();
 const TABLE = 'single_matches_v2';
-const STATI = ['creata', 'postata', 'postata_in_attesa', 'postata_avviabile', 'sorteggio', 'in_corso', 'conclusa'];
+const STATI = getAllValidStates();
 
 const sanitizeText = (value, maxLen = 200) => {
   if (typeof value !== 'string') return '';
@@ -57,12 +58,21 @@ router.post('/single-matches', authenticateToken, (req, res) => {
     finishRule = DEFAULT_FINISH_RULE,
     startRule = DEFAULT_START_RULE,
     settingsConfirmed = true,
+    playMode = 'online',
+    player1Name = '',
+    player2Name = ''
   } = req.body || {};
 
   const id = uuidv4().slice(0, 8);
   const now = new Date().toISOString();
   const creator = req.user.nickname;
-  const players = [creator];
+  
+  // Per i match locali, registra entrambi i giocatori
+  let players = [creator];
+  if (playMode === 'local' && player2Name && player2Name.trim()) {
+    players = [player1Name || creator, player2Name];
+  }
+  
   const status = players.length >= Number(maxPlayers) ? 'postata_avviabile' : 'postata_in_attesa';
   const safeTitle = title ? sanitizeText(title, 120) : `Match di ${creator}`;
 

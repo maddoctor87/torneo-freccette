@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { signalingSocket as socket } from '../services/signalingSocket';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import { isTokenValid } from '../utils/authToken';
+import { isTokenValid, getToken } from '../services/AuthService';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
-import { resolveSignalingUrl } from '../utils/resolveSignalingUrl';
+import { getSignalingUrl } from '../config/apiConfig';
 import {
   DEFAULT_FINISH_RULE,
   DEFAULT_GAME_TYPE,
@@ -15,7 +15,7 @@ import {
   getDefaultInRule
 } from '../../lib/gameRules.js';
 
-const SIGNALING_URL = resolveSignalingUrl();
+const SIGNALING_URL = getSignalingUrl();
 const STUN_SERVERS = getIceServers();
 const ICE_POLICY = getIcePolicy();
 import checkoutTable from '../data/checkoutTable.json';
@@ -236,7 +236,7 @@ export default function SingleMatchRoomLocal({ user }) {
       if (socket.disconnected) socket.connect();
       return false;
     }
-    const token = localStorage.getItem('token');
+    const token = getToken();
     const needsRefresh = socket.auth?.token !== token;
     if (needsRefresh) {
       socket.auth = { token };
@@ -248,8 +248,7 @@ export default function SingleMatchRoomLocal({ user }) {
 
   useEffect(() => {
     if (isLocal) return;
-    const token = localStorage.getItem('token');
-    if (!isTokenValid(token)) {
+    if (!isTokenValid()) {
       navigate('/', { replace: true });
     }
   }, [isLocal, navigate]);
@@ -283,6 +282,13 @@ export default function SingleMatchRoomLocal({ user }) {
 
   // Inizializza impostazioni da query string (creazione)
   useEffect(() => {
+    console.log('[SingleMatchRoomLocal] Init:', {
+      player1NameParam,
+      player2NameParam,
+      nickname,
+      'user.nickname': user?.nickname
+    });
+    
     if (gameTypeParam) setGameType(gameTypeParam);
     if (bestOfParam) setBestOf(Number(bestOfParam));
     if (maxPlayersParam) setMaxPlayers(Number(maxPlayersParam));
@@ -293,15 +299,20 @@ export default function SingleMatchRoomLocal({ user }) {
     }
     if (startRuleParam) setStartRule(startRuleParam);
     if (settingsConfirmedParam === 'true') setSettingsConfirmed(true);
+    
+    // Carica nomi dei giocatori - NON filtrare con .filter(Boolean) perché elimina 'Guest'!
     const p1 = (player1NameParam || nickname || user?.nickname || 'Guest1').trim();
-    const p2 = (player2NameParam || 'Guest2').trim();
-    const nextPlayers = [p1, p2].filter(Boolean);
-    if (nextPlayers.length > 0) {
-      setPlayers(nextPlayers);
-      setPlayerRoles({ player1: p1, player2: p2 });
-      setMaxPlayers(2);
-      setCurrentRole('player1');
-    }
+    const p2 = ((player2NameParam && player2NameParam.trim()) || 'Guest2').trim();
+    
+    console.log('[SingleMatchRoomLocal] Players loaded:', { p1, p2 });
+    
+    // Sempre aggiungi entrambi i giocatori per match locale
+    const nextPlayers = [p1, p2];
+    setPlayers(nextPlayers);
+    setPlayerRoles({ player1: p1, player2: p2 });
+    setMaxPlayers(2);
+    setCurrentRole('player1');
+    
     if (gameTypeParam || bestOfParam || maxPlayersParam || settingsConfirmedParam || startRuleParam || inRuleParam) {
       setSettingsLoaded(true);
     }
@@ -370,7 +381,7 @@ export default function SingleMatchRoomLocal({ user }) {
   useEffect(() => {
     if (!effectiveNickname) return;
     const onConnect = () => {
-      if (!isLocal && !isTokenValid(localStorage.getItem('token'))) return;
+      if (!isLocal && !isTokenValid()) return;
       if (ensureSocketAuth()) return;
       socket.emit('join', { room: roomName, role: currentRole, nickname: effectiveNickname, playMode });
       socket.emit('request-state', { room: roomName });
@@ -438,6 +449,14 @@ export default function SingleMatchRoomLocal({ user }) {
 
   const startLocalMedia = async () => {
     if (isLocal) return;
+    const attachLocalStream = (stream) => {
+      stream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
+      stream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
+      setLocalStream(stream);
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      setCamFeeds(prev => ({ ...prev, local: { stream, role: currentRole, nickname: effectiveNickname } }));
+      setScoreError('');
+    };
     const buildConstraints = (usePreferredDevices) => {
       const resolution = {};
       if (videoResolution && videoResolution.includes('x')) {
@@ -461,12 +480,7 @@ export default function SingleMatchRoomLocal({ user }) {
     };
     try {
       const stream = await navigator.mediaDevices.getUserMedia(buildConstraints(true));
-      stream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-      stream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
-      setLocalStream(stream);
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      setCamFeeds(prev => ({ ...prev, local: { stream, role: currentRole, nickname: effectiveNickname } }));
-      setScoreError('');
+      attachLocalStream(stream);
     } catch (err) {
       const message = String(err?.message || '');
       const name = err?.name || '';
@@ -476,18 +490,30 @@ export default function SingleMatchRoomLocal({ user }) {
           name === 'OverconstrainedError' ||
           /not be found here/i.test(message)
         ) {
+          // Device salvato non più disponibile: resetta selezioni e riprova progressivamente.
+          setSelectedMic('');
+          setSelectedCam('');
           const fallbackStream = await navigator.mediaDevices.getUserMedia(buildConstraints(false));
-          fallbackStream.getAudioTracks().forEach(track => { track.enabled = audioEnabled; });
-          fallbackStream.getVideoTracks().forEach(track => { track.enabled = videoEnabled; });
-          setLocalStream(fallbackStream);
-          if (localVideoRef.current) localVideoRef.current.srcObject = fallbackStream;
-          setCamFeeds(prev => ({ ...prev, local: { stream: fallbackStream, role: currentRole, nickname: effectiveNickname } }));
-          setScoreError('');
+          attachLocalStream(fallbackStream);
           return;
         }
       } catch (fallbackErr) {
-        setScoreError(`Errore accesso media: ${fallbackErr?.message || fallbackErr?.name || 'Errore sconosciuto'}`);
-        return;
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          attachLocalStream(audioOnly);
+          setScoreError('Video non disponibile, avviato solo audio.');
+          return;
+        } catch {
+          try {
+            const videoOnly = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+            attachLocalStream(videoOnly);
+            setScoreError('Microfono non disponibile, avviato solo video.');
+            return;
+          } catch {
+            setScoreError(`Errore accesso media: ${fallbackErr?.message || fallbackErr?.name || 'Errore sconosciuto'}`);
+            return;
+          }
+        }
       }
       setScoreError(`Errore accesso media: ${err?.message || err?.name || 'Errore sconosciuto'}`);
     }
@@ -1774,6 +1800,16 @@ function LayoutBeta00({
     turnAccumRef.current = {};
   }, [scores]);
 
+  useEffect(() => {
+    return () => {
+      const ackTimers = turnAccumRef.current.__ackTimers;
+      if (ackTimers instanceof Map) {
+        ackTimers.forEach((timerId) => window.clearTimeout(timerId));
+        ackTimers.clear();
+      }
+    };
+  }, []);
+
   // Ricevi aggiornamenti dagli altri client
   useEffect(() => {
     const onScore = ({ player, score, scored, throws, turnThrows, bust }) => {
@@ -1893,47 +1929,130 @@ function LayoutBeta00({
     return Array.isArray(seq) ? seq.join(' - ') : String(seq);
   }, [currentRemaining, checkoutMap]);
 
-  const computeStats = (player) => {
-    const turns = (turnHistory || []).filter(t => t.player === player);
-    const dartValues = [];
-    turns.forEach(t => {
-      const vals = Array.isArray(t.throws) && t.throws.length > 0
-        ? t.throws
-        : new Array(3).fill((Number(t.scored) || 0) / 3);
-      vals.forEach(v => {
-        const valNum = typeof v === 'object' ? Number(v?.score ?? 0) : Number(v);
-        dartValues.push(Number.isFinite(valNum) ? valNum : 0);
+  const statsByPlayer = useMemo(() => {
+    const out = {};
+    (players || []).forEach((player) => {
+      const turns = (turnHistory || []).filter(t => t.player === player);
+      const dartValues = [];
+      turns.forEach(t => {
+        const vals = Array.isArray(t.throws) && t.throws.length > 0
+          ? t.throws
+          : new Array(3).fill((Number(t.scored) || 0) / 3);
+        vals.forEach(v => {
+          const valNum = typeof v === 'object' ? Number(v?.score ?? 0) : Number(v);
+          dartValues.push(Number.isFinite(valNum) ? valNum : 0);
+        });
       });
+      const totalDarts = dartValues.length;
+      const totalScored = dartValues.reduce((a, b) => a + b, 0);
+      const avg = totalDarts > 0 ? (totalScored / totalDarts) * 3 : null;
+      const dartsUsed = Math.min(9, totalDarts);
+      const first9Points = dartValues.slice(0, 9).reduce((a, b) => a + b, 0);
+      const first9Avg = dartsUsed > 0 ? (first9Points / dartsUsed) * 3 : null;
+      out[player] = { avg, first9Avg };
     });
-    const totalDarts = dartValues.length;
-    const totalScored = dartValues.reduce((a, b) => a + b, 0);
-    const avg = totalDarts > 0 ? (totalScored / totalDarts) * 3 : null;
-    const dartsUsed = Math.min(9, totalDarts);
-    const first9Points = dartValues.slice(0, 9).reduce((a, b) => a + b, 0);
-    const first9Avg = dartsUsed > 0 ? (first9Points / dartsUsed) * 3 : null;
-    return { avg, first9Avg };
-  };
+    return out;
+  }, [players, turnHistory]);
+
+  const computeStats = (player) => statsByPlayer[player] || { avg: null, first9Avg: null };
 
   const addThrow = (player, value) => {
-    if (!isMyTurn || !canScore || matchEnded) return;
+    const now = Date.now();
+    const lastTapAt = Number(turnAccumRef.current.__lastScoreTapAt || 0);
+    if (now - lastTapAt < 120) return;
+    turnAccumRef.current.__lastScoreTapAt = now;
+    if (!isMyTurn || !canScore || matchEnded) {
+      setMessage('Attendi il tuo turno per segnare.');
+      return;
+    }
+    if (!socket?.connected) {
+      setMessage('Connessione in corso, riprova tra un istante.');
+      try { socket.connect(); } catch { /* ignore */ }
+      return;
+    }
+    let didApply = false;
+    let appliedScore = 0;
+    let nextThrows = null;
+    let previousThrows = null;
+    const previousScore = Number(localScores[player] ?? 0);
+    const throwId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setTurnThrows(prev => {
       const arr = prev[player] || [];
       if (arr.length >= 3) return prev;
       const isBull = value === 25 || value === 50;
       const appliedMultiplier = isBull ? (value === 50 ? 2 : 1) : multiplier;
       const applied = isBull ? value : value * multiplier;
-      const nextArr = [...arr, { score: applied, multiplier: appliedMultiplier }];
+      const nextArr = [...arr, { score: applied, multiplier: appliedMultiplier, clientThrowId: throwId }];
+      didApply = true;
+      appliedScore = applied;
+      nextThrows = nextArr;
+      previousThrows = arr;
       // Segna subito il punteggio senza passare il turno
       socket.emit('score-update', {
         room: roomName,
         player,
         scored: applied,
-        throws: [{ score: applied, multiplier: appliedMultiplier }],
+        throws: [{ score: applied, multiplier: appliedMultiplier, clientThrowId: throwId }],
         nextTurn: turnIdx,
         stayOnTurn: true
+      }, (ack) => {
+        const ackTimers = turnAccumRef.current.__ackTimers;
+        const timerId = ackTimers instanceof Map ? ackTimers.get(throwId) : null;
+        if (timerId) {
+          window.clearTimeout(timerId);
+          ackTimers.delete(throwId);
+        }
+        if (!ack || ack.ok === false) {
+          const restoreThrows = previousThrows || [];
+          const restoreTotal = restoreThrows.reduce((sum, t) => {
+            const val = typeof t === 'object' ? Number(t?.score ?? 0) : Number(t);
+            return sum + (Number.isFinite(val) ? val : 0);
+          }, 0);
+          setMessage(ack?.error || 'Lancio non confermato dal server.');
+          setTurnThrows(prev => ({ ...prev, [player]: restoreThrows }));
+          setLastThrows(prev => ({ ...prev, [player]: restoreThrows }));
+          setLastScores(prev => ({ ...prev, [player]: restoreTotal }));
+          turnAccumRef.current[player] = restoreTotal;
+          setLocalScores(prev => ({ ...prev, [player]: previousScore }));
+          if (Number.isFinite(ack?.currentTurn)) {
+            setTurnIdx(ack.currentTurn);
+            onLocalTurnChange?.(ack.currentTurn);
+          }
+          return;
+        }
+        if (Number.isFinite(ack?.score)) {
+          setLocalScores(prev => ({ ...prev, [player]: ack.score }));
+        }
+        if (ack?.bust) {
+          turnAccumRef.current[player] = 0;
+          setTurnThrows(prev => ({ ...prev, [player]: [] }));
+          setLastThrows(prev => ({ ...prev, [player]: [] }));
+          setLastScores(prev => ({ ...prev, [player]: 0 }));
+        }
+        if (Number.isFinite(ack?.currentTurn) && ack.currentTurn !== currentTurnRef.current) {
+          setTurnIdx(ack.currentTurn);
+          onLocalTurnChange?.(ack.currentTurn);
+        }
       });
+      const ackTimer = window.setTimeout(() => {
+        const ackTimers = turnAccumRef.current.__ackTimers;
+        if (ackTimers instanceof Map) ackTimers.delete(throwId);
+        setMessage('Rete lenta: sincronizzazione lancio in corso...');
+      }, 600);
+      if (!(turnAccumRef.current.__ackTimers instanceof Map)) {
+        turnAccumRef.current.__ackTimers = new Map();
+      }
+      turnAccumRef.current.__ackTimers.set(throwId, ackTimer);
       return { ...prev, [player]: nextArr };
     });
+    if (didApply) {
+      setLocalScores(prev => ({ ...prev, [player]: Math.max(0, (prev[player] ?? 0) - appliedScore) }));
+      turnAccumRef.current[player] = (turnAccumRef.current[player] || 0) + appliedScore;
+      setLastScores(prev => ({ ...prev, [player]: turnAccumRef.current[player] }));
+      if (nextThrows) {
+        setLastThrows(prev => ({ ...prev, [player]: nextThrows }));
+      }
+    }
     setMultiplier(1);
   };
 

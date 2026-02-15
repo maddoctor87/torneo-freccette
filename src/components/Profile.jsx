@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { API_BASE_URL } from '../config/apiConfig';
 
 const toMarkValue = (value) => {
   if (typeof value === 'number' && value >= 0 && value <= 3) return value;
@@ -389,7 +390,7 @@ export default function Profile({ user, setUser }) {
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me`);
+        const res = await fetchWithAuth(`${API_BASE_URL}/me`);
         if (res.ok) {
           const data = await res.json();
             setProfile({

@@ -71,11 +71,7 @@ stop_pidfile() {
 
 pids_on_port() {
   local port="$1"
-  ss -ltnp 2>/dev/null | awk -v port=":${port}" '
-    $4 ~ port"$" {
-      if (match($0, /pid=([0-9]+)/, m)) print m[1];
-    }
-  ' | sort -u
+  ss -ltnp 2>/dev/null | grep ":${port}" | sed 's/.*pid=\([0-9]*\).*/\1/' | sort -u
 }
 
 stop_port() {
