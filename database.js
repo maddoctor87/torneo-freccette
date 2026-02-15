@@ -5,6 +5,11 @@ const db = new sqlite3.Database('./users.db', (err) => {
     console.error('Errore durante l\'apertura del database:', err.message);
   } else {
     console.log('Connesso al database SQLite.');
+    // Abilita WAL mode per migliori performance concorrenti
+    db.run('PRAGMA journal_mode = WAL;');
+    db.run('PRAGMA synchronous = NORMAL;');
+    db.run('PRAGMA cache_size = 10000;');
+    db.run('PRAGMA foreign_keys = ON;');
   }
 });
 
@@ -295,6 +300,25 @@ db.serialize(() => {
       FOREIGN KEY (user_id) REFERENCES users(id)
     )
   `);
+
+  // Indici per ottimizzare le query più comuni
+  db.run(`CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_users_nickname ON users(nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_users_refresh_token ON users(refresh_token)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tournaments_organizer ON tournaments(organizer)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tournaments_published ON tournaments(published)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tournament_players_tournament_id ON tournament_players(tournament_id)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tournament_players_nickname ON tournament_players(nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_brackets_tournament_id ON brackets(tournament_id)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_brackets_room_id ON brackets(room_id)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_ratings_nickname ON user_ratings(nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_stats_nickname ON user_stats(nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_match_history_nickname ON user_match_history(nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_match_history_match_id ON user_match_history(match_id)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_season_ratings_season_nickname ON user_season_ratings(season_id, nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_user_season_stats_season_nickname ON user_season_stats(season_id, nickname)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_training_sessions_user_id ON training_sessions(user_id)`, () => {});
+  db.run(`CREATE INDEX IF NOT EXISTS idx_training_sessions_status ON training_sessions(status)`, () => {});
 });
 
 export default db; // Usa "export default" invece di "module.exports"

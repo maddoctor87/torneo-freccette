@@ -34,7 +34,7 @@ app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 // Reindirizza la root alla SPA sotto /freccette
 app.get('/', (_req, res) => res.redirect('/freccette'));
@@ -85,6 +85,70 @@ io.on('connection', (socket) => {
   console.log('Socket torneo connesso', socket.id);
 });
 
-server.listen(3000, '0.0.0.0', () => {
+// Error handler globale
+app.use((err, req, res, next) => {
+  console.error('Error:', err.stack);
+  
+  // CORS error
+  if (err.message && err.message.includes('Origin non permessa')) {
+    return res.status(403).json({ error: 'Origin non permessa dal server CORS' });
+  }
+  
+  // Payload too large
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Payload troppo grande (max 1MB)' });
+  }
+  
+  // JSON parse error
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'JSON malformato' });
+  }
+  
+  // Default error response
+  if (res.headersSent) {
+    return next(err);
+  }
+  
+  res.status(500).json({ 
+    error: process.env.NODE_ENV === 'production' 
+      ? 'Errore interno del server' 
+      : err.message 
+  });
+});
+
+const serverInstance = server.listen(3000, '0.0.0.0', () => {
   console.log('Server in ascolto sulla porta 3000');
 });
+
+// Graceful shutdown
+const gracefulShutdown = (signal) => {
+  console.log(`\n${signal} ricevuto. Chiusura graceful del server...`);
+  
+  serverInstance.close((err) => {
+    if (err) {
+      console.error('Errore durante la chiusura del server:', err);
+      process.exit(1);
+    }
+    
+    console.log('Server HTTP chiuso.');
+    
+    // Chiudi connessione database
+    db.close((err) => {
+      if (err) {
+        console.error('Errore durante la chiusura del database:', err);
+        process.exit(1);
+      }
+      console.log('Database chiuso.');
+      process.exit(0);
+    });
+  });
+  
+  // Forza la chiusura dopo 10 secondi
+  setTimeout(() => {
+    console.error('Timeout raggiunti, forzo la chiusura...');
+    process.exit(1);
+  }, 10000);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
