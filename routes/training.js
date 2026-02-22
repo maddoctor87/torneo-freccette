@@ -647,6 +647,28 @@ function autoscoreCodeFromPoint(xNorm, yNorm) {
   return `S${num}I`;
 }
 
+
+const parseSessionData = (raw) => {
+  if (!raw) return { sections: [] };
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { sections: [] };
+  }
+};
+
+const normalizeCalibrationPoints = (points) => {
+  if (!Array.isArray(points)) return [];
+  return points
+    .map((p) => ({ x: Number(p?.x), y: Number(p?.y) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+    .map((p) => ({
+      x: Math.max(0, Math.min(1, p.x)),
+      y: Math.max(0, Math.min(1, p.y))
+    }));
+};
+
 const ensureSessionOwner = (req, res, session) => {
   if (!session) return false;
   if (req.user.role === 'admin') return true;
@@ -759,6 +781,57 @@ router.put('/training/sessions/:id', authenticateToken, (req, res) => {
   );
 });
 
+
+
+router.get('/training/autoscore/calibration/:sessionId', authenticateToken, (req, res) => {
+  db.get(
+    'SELECT id, user_id, data FROM training_sessions WHERE id = ?',
+    [req.params.sessionId],
+    (err, row) => {
+      if (err) return res.status(500).json({ error: 'Errore recupero calibrazione.' });
+      if (!row) return res.status(404).json({ error: 'Sessione non trovata.' });
+      if (!ensureSessionOwner(req, res, row)) return;
+
+      const data = parseSessionData(row.data);
+      const calibration = data?.autoscoreCalibration || null;
+      return res.json({ calibration });
+    }
+  );
+});
+
+router.post('/training/autoscore/calibration/:sessionId', authenticateToken, (req, res) => {
+  const points = normalizeCalibrationPoints(req.body?.points);
+  if (points.length < 4) {
+    return res.status(400).json({ error: 'Servono almeno 4 punti di calibrazione.' });
+  }
+
+  db.get(
+    'SELECT id, user_id, data FROM training_sessions WHERE id = ?',
+    [req.params.sessionId],
+    (err, row) => {
+      if (err) return res.status(500).json({ error: 'Errore recupero sessione.' });
+      if (!row) return res.status(404).json({ error: 'Sessione non trovata.' });
+      if (!ensureSessionOwner(req, res, row)) return;
+
+      const data = parseSessionData(row.data);
+      data.autoscoreCalibration = {
+        points,
+        updatedAt: new Date().toISOString(),
+        source: 'manual-video-click'
+      };
+
+      const payload = JSON.stringify(data);
+      db.run(
+        'UPDATE training_sessions SET data = ?, updated_at = ? WHERE id = ?',
+        [payload, new Date().toISOString(), row.id],
+        (err2) => {
+          if (err2) return res.status(500).json({ error: 'Errore salvataggio calibrazione.' });
+          return res.json({ ok: true, calibration: data.autoscoreCalibration });
+        }
+      );
+    }
+  );
+});
 
 router.post('/training/autoscore/score-point', authenticateToken, (req, res) => {
   const { x, y } = req.body || {};
