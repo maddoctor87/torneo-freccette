@@ -969,6 +969,13 @@ export default function Profile({ user, setUser }) {
                 <div className="mt-2 flex flex-wrap gap-2 items-center">
                   <button
                     type="button"
+                    className="px-3 py-1 text-xs rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                    onClick={() => startPreview()}
+                  >
+                    Avvia cam
+                  </button>
+                  <button
+                    type="button"
                     className={`px-3 py-1 text-xs rounded ${calibrationMode ? 'bg-blue-600 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'}`}
                     onClick={() => {
                       const next = !calibrationMode;
@@ -1065,6 +1072,13 @@ export default function Profile({ user, setUser }) {
                     ))}
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2 text-white">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-700 text-sm"
+                      onClick={() => startPreview()}
+                    >
+                      Avvia cam
+                    </button>
                     <button
                       type="button"
                       className="px-3 py-2 rounded bg-white/20 hover:bg-white/30 text-sm"
