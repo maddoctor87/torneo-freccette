@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import { API_BASE_URL } from '../config/apiConfig';
-
-const API_ROOT = API_BASE_URL;
+import { API_ENDPOINTS, getApiUrl } from '../config/apiConfig';
 
 const STATUS_OPTIONS = [
   { value: 'in_progress', label: 'In corso' },
@@ -576,13 +574,19 @@ function TrainingSessionDetail() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [videoEnabled, setVideoEnabled] = useState(true);
+  const [videoError, setVideoError] = useState('');
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoRetryKey, setVideoRetryKey] = useState(0);
+  const previewRef = useRef(null);
+  const previewStreamRef = useRef(null);
 
   useEffect(() => {
     const loadSession = async () => {
       setLoading(true);
       setError('');
       try {
-        const res = await fetchWithAuth(`${API_ROOT}/training/sessions/${sessionId}`);
+        const res = await fetchWithAuth(getApiUrl(`${API_ENDPOINTS.TRAINING_SESSIONS}/${sessionId}`));
         if (!res?.ok) {
           const data = await res?.json?.().catch(() => ({}));
           throw new Error(data?.error || 'Sessione non trovata.');
@@ -591,7 +595,7 @@ function TrainingSessionDetail() {
         setSession(sessionData);
         setStatus(sessionData.status || 'in_progress');
 
-        const routineRes = await fetchWithAuth(`${API_ROOT}/training/routines/${sessionData.routineId}`);
+        const routineRes = await fetchWithAuth(getApiUrl(`${API_ENDPOINTS.TRAINING_ROUTINES}/${sessionData.routineId}`));
         if (!routineRes?.ok) {
           const data = await routineRes?.json?.().catch(() => ({}));
           throw new Error(data?.error || 'Routine non trovata.');
@@ -617,6 +621,86 @@ function TrainingSessionDetail() {
     };
     loadSession();
   }, [sessionId]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const stopPreview = () => {
+      if (previewStreamRef.current) {
+        previewStreamRef.current.getTracks().forEach((track) => track.stop());
+        previewStreamRef.current = null;
+      }
+      if (previewRef.current) {
+        previewRef.current.srcObject = null;
+      }
+    };
+
+    const startPreview = async () => {
+      setVideoError('');
+      setVideoReady(false);
+
+      let constraints = { video: true, audio: false };
+      try {
+        const prefRes = await fetchWithAuth(getApiUrl(API_ENDPOINTS.ME_DEVICES));
+        if (prefRes?.ok) {
+          const prefs = await prefRes.json();
+          const enabled = prefs?.videoEnabled ?? true;
+          setVideoEnabled(enabled);
+          if (!enabled) return;
+
+          const video = {};
+          if (prefs?.videoDeviceId) video.deviceId = { exact: prefs.videoDeviceId };
+
+          if (prefs?.videoResolution && String(prefs.videoResolution).includes('x')) {
+            const [w, h] = String(prefs.videoResolution).split('x').map((v) => Number(v));
+            if (Number.isFinite(w) && Number.isFinite(h)) {
+              video.width = { ideal: w };
+              video.height = { ideal: h };
+            }
+          }
+
+          if (prefs?.videoFps) {
+            const fps = Number(prefs.videoFps);
+            if (Number.isFinite(fps) && fps > 0) {
+              video.frameRate = { ideal: fps };
+            }
+          }
+
+          constraints = { video: Object.keys(video).length ? video : true, audio: false };
+        }
+      } catch {
+        // fallback default constraints
+      }
+
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (firstErr) {
+          const hasExactDevice = typeof constraints?.video === 'object' && constraints?.video?.deviceId?.exact;
+          if (!hasExactDevice) throw firstErr;
+          // fallback: device preferito non più valido
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        previewStreamRef.current = stream;
+        if (previewRef.current) previewRef.current.srcObject = stream;
+        setVideoReady(true);
+      } catch (err) {
+        setVideoError(err?.message || 'Impossibile avviare la webcam. Controlla permessi browser e dispositivo video.');
+      }
+    };
+
+    startPreview();
+
+    return () => {
+      cancelled = true;
+      stopPreview();
+    };
+  }, [videoRetryKey]);
 
   const updateEntryField = (sectionId, entryIndex, field, value) => {
     setFormData((prev) => {
@@ -719,7 +803,7 @@ function TrainingSessionDetail() {
     const payloadStatus = nextStatus || status;
     const payloadData = sanitizeFormData(overrideData || formData);
     try {
-      const res = await fetchWithAuth(`${API_ROOT}/training/sessions/${session.id}`, {
+      const res = await fetchWithAuth(getApiUrl(`${API_ENDPOINTS.TRAINING_SESSIONS}/${session.id}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: payloadStatus, data: payloadData })
@@ -817,6 +901,33 @@ function TrainingSessionDetail() {
             <div>{new Date(session.updatedAt).toLocaleString('it-IT')}</div>
           </div>
         </div>
+        <div className="bg-gray-50 border rounded p-3">
+          <div className="text-xs text-gray-500 uppercase mb-2">Video allenamento</div>
+          {!videoEnabled && <div className="text-sm text-gray-600">Video disattivato dal profilo dispositivo.</div>}
+          {videoEnabled && (
+            <>
+              <div className="w-full max-w-md overflow-hidden rounded border bg-black" style={{ aspectRatio: '16 / 9' }}>
+                <video
+                  ref={previewRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              {!videoReady && !videoError && <div className="text-xs text-gray-500 mt-2">Avvio webcam...</div>}
+              {videoError && <div className="text-xs text-red-600 mt-2">{videoError}</div>}
+              <button
+                type="button"
+                className="mt-2 px-3 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 text-gray-800"
+                onClick={() => setVideoRetryKey((v) => v + 1)}
+              >
+                Riavvia anteprima
+              </button>
+            </>
+          )}
+        </div>
+
         {message && <div className="text-green-600 text-sm">{message}</div>}
         {error && <div className="text-red-600 text-sm">{error}</div>}
         <div className="flex flex-wrap gap-3">
