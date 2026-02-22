@@ -955,8 +955,8 @@ export default function Profile({ user, setUser }) {
                     autoPlay
                     playsInline
                     muted
-                    className="w-full h-full object-contain bg-black"
-                    style={{ transform: `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
+                    className={`w-full h-full ${calibrationMode ? 'object-cover' : 'object-contain'} bg-black`}
+                    style={{ transform: calibrationMode ? 'scale(1)' : `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
                   />
                   {calibrationPoints.map((p, idx) => (
                     <span
@@ -1021,6 +1021,7 @@ export default function Profile({ user, setUser }) {
                 </div>
                 {calibrationMode && currentStep && (
                   <div className="mt-2 text-xs rounded border border-blue-200 bg-blue-50 p-2 text-blue-800">
+                    <div className="mb-1"><strong>Durante la calibrazione:</strong> zoom locale disattivato e preview in cover per allineare click e marker.</div>
                     <div className="font-semibold">{currentStep.label}</div>
                     <div>{currentStep.hint}</div>
                     <div className="mt-1 text-blue-700">Clicca sul video nel punto indicato.</div>
@@ -1060,8 +1061,8 @@ export default function Profile({ user, setUser }) {
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-contain bg-black"
-                      style={{ transform: `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
+                      className={`w-full h-full ${calibrationMode ? 'object-cover' : 'object-contain'} bg-black`}
+                      style={{ transform: calibrationMode ? 'scale(1)' : `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
                     />
                     {calibrationPoints.map((pt, idx) => (
                       <span
