@@ -729,6 +729,29 @@ function TrainingSessionDetail() {
 
 
 
+
+  const sectionViews = useMemo(() => {
+    if (!routine || !formData) return [];
+    return (routine.sections || []).map((section) => {
+      const dataSection = formData.sections.find((sec) => sec.id === section.id);
+      if (section.type === 'clock' && section.clockMode === 'advance') {
+        const seeded = dataSection || { id: section.id };
+        const targets = Array.isArray(section.targets) ? section.targets : [];
+        const activeIndex = resolveActiveIndex(seeded, targets);
+        return {
+          ...section,
+          data: {
+            ...seeded,
+            activeIndex,
+            dartIndex: seeded.dartIndex ?? 1,
+            log: Array.isArray(seeded.log) ? seeded.log : []
+          }
+        };
+      }
+      return { ...section, data: dataSection };
+    });
+  }, [routine, formData]);
+
   const power33Context = useMemo(() => {
     if (!routine || !formData) return null;
     const routineSection = (routine.sections || []).find((sec) => sec.type === 'power-33');
