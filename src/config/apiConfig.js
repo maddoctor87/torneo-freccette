@@ -22,6 +22,8 @@ export const API_ENDPOINTS = {
   REGISTER: '/api/register',
   REFRESH_TOKEN: '/api/refresh-token',
   LOGOUT: '/api/logout',
+  FORGOT_PASSWORD: '/api/forgot-password',
+  RESET_PASSWORD: '/api/reset-password',
 
   // Users
   ME: '/api/me',
@@ -55,7 +57,13 @@ export const API_ENDPOINTS = {
  */
 export function getApiUrl(endpoint) {
   const base = API_BASE_URL.replace(/\/$/, '');
-  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  let path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+  // Evita doppio prefisso /api quando endpoint contiene già '/api/...'
+  if (base.endsWith('/api') && path.startsWith('/api/')) {
+    path = path.slice(4);
+  }
+
   return `${base}${path}`;
 }
 

@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { setToken } from '../services/AuthService';
+import { API_ENDPOINTS, getApiUrl } from '../config/apiConfig';
+import AuthCard from './AuthCard';
 
 function LoginForm({ onLogin }) {
   const [email, setEmail] = useState('');
@@ -12,16 +15,21 @@ function LoginForm({ onLogin }) {
     e.preventDefault();
     setError('');
 
+    const rawEmail = email.trim();
+    const rawPassword = password.trim();
+
+    if (!rawEmail || !rawPassword) {
+      setError('Inserisci email/nickname e password.');
+      return;
+    }
+
     try {
-      // Usa fetch puro per il login!
-      const rawEmail = email.trim();
-      const rawPassword = password.trim();
       const isEmail = rawEmail.includes('@');
       const loginBody = isEmail
         ? { email: rawEmail.toLowerCase(), password: rawPassword }
         : { nickname: rawEmail, password: rawPassword };
-      
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/login`, {
+
+      const response = await fetch(getApiUrl(API_ENDPOINTS.LOGIN), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(loginBody),
@@ -33,28 +41,22 @@ function LoginForm({ onLogin }) {
         if (contentType && contentType.includes('application/json')) {
           const errorData = await response.json();
           throw new Error(errorData.error || 'Credenziali non valide.');
-        } else {
-          throw new Error('Errore durante il login.');
         }
+        throw new Error('Errore durante il login.');
       }
+
       const { token, user } = await response.json();
-      localStorage.setItem('token', token);
+      setToken(token);
       onLogin(user);
       navigate('/dashboard');
     } catch (err) {
-      console.error('Errore durante il login:', err.message);
-      setError(err.message);
+      setError(err.message || 'Errore durante il login.');
     }
   };
 
   return (
-    <div className="flex justify-center items-center h-screen bg-gray-100">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white p-6 rounded-lg shadow-md w-full max-w-sm"
-      >
-        <h2 className="text-2xl font-bold mb-4 text-center">Login</h2>
-        {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
+    <AuthCard title="Login" error={error}>
+      <form onSubmit={handleSubmit}>
         <div className="mb-4">
           <label htmlFor="email" className="block text-sm font-medium text-gray-700">
             Email o Username
@@ -75,7 +77,7 @@ function LoginForm({ onLogin }) {
           </label>
           <div className="relative">
             <input
-              type={showPassword ? 'text' : 'password'} // Alterna tra 'text' e 'password'
+              type={showPassword ? 'text' : 'password'}
               id="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -84,7 +86,7 @@ function LoginForm({ onLogin }) {
             />
             <button
               type="button"
-              onClick={() => setShowPassword(!showPassword)} // Alterna la visibilità
+              onClick={() => setShowPassword(!showPassword)}
               className="absolute inset-y-0 right-0 px-3 py-2 text-gray-500 hover:text-gray-700 focus:outline-none"
             >
               {showPassword ? '👁️' : '🙈'}
@@ -97,6 +99,15 @@ function LoginForm({ onLogin }) {
         >
           Accedi
         </button>
+        <p className="mt-3 text-center text-sm">
+          <button
+            type="button"
+            onClick={() => navigate('/forgot-password')}
+            className="text-indigo-500 hover:underline"
+          >
+            Password dimenticata?
+          </button>
+        </p>
         <p className="mt-4 text-center text-sm text-gray-600">
           Non hai un account?{' '}
           <button
@@ -108,7 +119,7 @@ function LoginForm({ onLogin }) {
           </button>
         </p>
       </form>
-    </div>
+    </AuthCard>
   );
 }
 

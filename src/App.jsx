@@ -7,6 +7,8 @@ import AdminDashboard from './components/AdminDashboard';
 import TournamentDetails from './components/TournamentDetails';
 import LoginForm from './components/LoginForm';
 import RegisterForm from './components/RegisterForm';
+import ForgotPasswordForm from './components/ForgotPasswordForm';
+import ResetPasswordForm from './components/ResetPasswordForm';
 import RequireAuth from './components/RequireAuth';
 import TournamentConfiguration from './components/TournamentConfiguration';
 import VideoRoomCustom from './components/VideoRoomCustom';
@@ -143,6 +145,8 @@ function App() {
             } />
             <Route path="/login" element={<LoginForm onLogin={handleLogin} setUser={setUser} />} />
             <Route path="/register" element={<RegisterForm setUser={setUser} />} />
+            <Route path="/forgot-password" element={<ForgotPasswordForm />} />
+            <Route path="/reset-password" element={<ResetPasswordForm />} />
             <Route path="/video/:roomName" element={<VideoRoomCustom user={user} />} />
             <Route path="/single-match/create" element={
               <RequireAuth user={user} redirectTo="/login">
