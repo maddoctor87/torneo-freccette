@@ -816,6 +816,7 @@ function TrainingSessionDetail() {
 
     let last = null;
     let quietFrames = 0;
+    let hadQuietWindow = false;
     let lastTrigger = 0;
     let running = true;
 
@@ -852,13 +853,18 @@ function TrainingSessionDetail() {
           }
           const total = (W / 2) * (H / 2);
           const ratio = changed / total;
-          if (ratio < 0.01) quietFrames += 1;
-          else quietFrames = 0;
+          if (ratio < 0.012) {
+            quietFrames += 1;
+            if (quietFrames >= 3) hadQuietWindow = true;
+          } else {
+            quietFrames = 0;
+          }
 
           const now = Date.now();
-          if (ratio > 0.06 && quietFrames >= 2 && (now - lastTrigger) > 1600 && changed > 20 && !autoscoreBusy) {
+          if (hadQuietWindow && ratio > 0.045 && (now - lastTrigger) > 1600 && changed > 20 && !autoscoreBusy) {
             lastTrigger = now;
             quietFrames = 0;
+            hadQuietWindow = false;
             const cx = sumX / changed;
             const cy = sumY / changed;
             const nx = roi.minX + (cx / W) * (roi.maxX - roi.minX);
