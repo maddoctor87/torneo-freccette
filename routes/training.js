@@ -2,6 +2,8 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import authenticateToken from '../middlewares/authenticateToken.js';
 import db from '../database.js';
+import { promises as fs } from 'fs';
+import path from 'path';
 import {
   buildSectionFromGame,
   listTrainingGames,
@@ -886,6 +888,43 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Errore detector YOLO.' });
+  }
+});
+
+
+router.post('/training/autoscore/capture-frame', authenticateToken, async (req, res) => {
+  const { imageBase64, expectedCode, predictedCode, confidence, note } = req.body || {};
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    return res.status(400).json({ error: 'imageBase64 mancante.' });
+  }
+
+  try {
+    const raw = imageBase64.includes(',') ? imageBase64.split(',', 2)[1] : imageBase64;
+    const rootDir = process.env.AUTOSCORE_CAPTURE_DIR || path.resolve(process.cwd(), 'autoscore-captures');
+    const dateDir = new Date().toISOString().slice(0, 10);
+    const outDir = path.join(rootDir, dateDir);
+    await fs.mkdir(outDir, { recursive: true });
+
+    const ts = Date.now();
+    const id = `${ts}-${Math.random().toString(36).slice(2, 8)}`;
+    const imgPath = path.join(outDir, `${id}.jpg`);
+    const metaPath = path.join(outDir, `${id}.json`);
+
+    await fs.writeFile(imgPath, Buffer.from(raw, 'base64'));
+    const meta = {
+      id,
+      userId: req.user?.id || null,
+      createdAt: new Date().toISOString(),
+      expectedCode: expectedCode || null,
+      predictedCode: predictedCode || null,
+      confidence: Number.isFinite(Number(confidence)) ? Number(confidence) : null,
+      note: typeof note === 'string' ? note.slice(0, 500) : null,
+    };
+    await fs.writeFile(metaPath, JSON.stringify(meta, null, 2));
+
+    return res.json({ ok: true, id, image: imgPath, meta: metaPath });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Errore salvataggio frame test.' });
   }
 });
 

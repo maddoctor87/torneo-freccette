@@ -581,6 +581,9 @@ function TrainingSessionDetail() {
   const [autoscoreEnabled, setAutoscoreEnabled] = useState(false);
   const [autoscoreBusy, setAutoscoreBusy] = useState(false);
   const [autoscoreLast, setAutoscoreLast] = useState('');
+  const [autoscoreTestMode, setAutoscoreTestMode] = useState(false);
+  const [autoscoreExpectedCode, setAutoscoreExpectedCode] = useState('');
+  const [autoscoreTestNote, setAutoscoreTestNote] = useState('');
   const [calibrationSavedAt, setCalibrationSavedAt] = useState('');
   const [calibrationPointsCount, setCalibrationPointsCount] = useState(0);
   const [calibrationPoints, setCalibrationPoints] = useState([]);
@@ -1004,6 +1007,50 @@ function TrainingSessionDetail() {
   };
 
 
+  const captureAutoscoreFrame = async ({ imageBase64, predictedCode = null, confidence = null } = {}) => {
+    const video = previewRef.current;
+    if (!video) throw new Error('Preview non pronta');
+    let payloadImage = imageBase64;
+    if (!payloadImage) {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas non disponibile');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      payloadImage = canvas.toDataURL('image/jpeg', 0.9);
+    }
+
+    const capRes = await fetchWithAuth(getApiUrl('/api/training/autoscore/capture-frame'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: payloadImage,
+        expectedCode: autoscoreExpectedCode.trim() || null,
+        predictedCode,
+        confidence,
+        note: autoscoreTestNote.trim() || null,
+      })
+    });
+    const capJson = await capRes.json().catch(() => ({}));
+    if (!capRes?.ok) throw new Error(capJson?.error || 'Errore salvataggio frame test');
+    return capJson;
+  };
+
+  const captureAutoscoreFrameOnly = async () => {
+    if (!previewRef.current || autoscoreBusy) return;
+    setAutoscoreBusy(true);
+    try {
+      await captureAutoscoreFrame({});
+      setDetectorStatus('Frame test salvato');
+      setAutoscoreLast('frame salvato');
+    } catch (err) {
+      setDetectorStatus(`Capture errore: ${err?.message || 'sconosciuto'}`);
+    } finally {
+      setAutoscoreBusy(false);
+    }
+  };
+
   const runYoloDetection = async () => {
     if (!previewRef.current || !power33Context || power33Context.boardDisabled || autoscoreBusy) return;
     setAutoscoreBusy(true);
@@ -1040,6 +1087,9 @@ function TrainingSessionDetail() {
       if (scoreJson?.code) {
         applyPower33Shot(power33Context.sectionId, power33Context.activeTurnIndex, power33Context.dartsPerTurn, scoreJson.code);
         setAutoscoreLast(`${scoreJson.code} (YOLO ${(Number(yoloJson.confidence || 0) * 100).toFixed(0)}%)`);
+        if (autoscoreTestMode) {
+          await captureAutoscoreFrame({ imageBase64, predictedCode: scoreJson.code, confidence: yoloJson.confidence });
+        }
         setDetectorStatus('YOLO: colpo applicato');
       }
     } catch (err) {
@@ -1701,6 +1751,10 @@ function TrainingSessionDetail() {
                     </button>
                     <button type="button" className="px-2 py-1 text-xs rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50" disabled={autoscoreBusy || boardDisabled} onClick={runAssistedDetection}>Rileva ultimo tiro</button>
                     <button type="button" className="px-2 py-1 text-xs rounded bg-fuchsia-600 text-white hover:bg-fuchsia-700 disabled:opacity-50" disabled={autoscoreBusy || boardDisabled} onClick={runYoloDetection}>Rileva YOLO</button>
+                    <button type="button" className="px-2 py-1 text-xs rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50" disabled={autoscoreBusy} onClick={captureAutoscoreFrameOnly}>Salva frame test</button>
+                    <label className="text-xs inline-flex items-center gap-1"><input type="checkbox" checked={autoscoreTestMode} onChange={(e) => setAutoscoreTestMode(e.target.checked)} /> Test mode</label>
+                    <input type="text" value={autoscoreExpectedCode} onChange={(e) => setAutoscoreExpectedCode(e.target.value.toUpperCase())} placeholder="atteso es. T20" className="text-xs border rounded px-2 py-1 w-28" />
+                    <input type="text" value={autoscoreTestNote} onChange={(e) => setAutoscoreTestNote(e.target.value)} placeholder="nota" className="text-xs border rounded px-2 py-1 w-32" />
                     <select className="text-xs border rounded px-1 py-1" value={detectorSensitivity} onChange={(e) => setDetectorSensitivity(e.target.value)}>
                       <option value="low">Sensibilità bassa</option>
                       <option value="medium">Sensibilità media</option>
