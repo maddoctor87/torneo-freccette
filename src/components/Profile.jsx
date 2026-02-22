@@ -683,12 +683,48 @@ export default function Profile({ user, setUser }) {
   }, []);
 
 
+  const mapPointerToVisibleVideo = (event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect?.width || !rect?.height) return null;
+
+    const videoEl = previewRef.current;
+    const videoW = Number(videoEl?.videoWidth) || 16;
+    const videoH = Number(videoEl?.videoHeight) || 9;
+
+    const containerRatio = rect.width / rect.height;
+    const videoRatio = videoW / videoH;
+
+    let renderW = rect.width;
+    let renderH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    // object-contain mapping
+    if (videoRatio > containerRatio) {
+      renderW = rect.width;
+      renderH = rect.width / videoRatio;
+      offsetY = (rect.height - renderH) / 2;
+    } else {
+      renderH = rect.height;
+      renderW = rect.height * videoRatio;
+      offsetX = (rect.width - renderW) / 2;
+    }
+
+    const xPx = event.clientX - rect.left - offsetX;
+    const yPx = event.clientY - rect.top - offsetY;
+    if (xPx < 0 || yPx < 0 || xPx > renderW || yPx > renderH) return null;
+
+    const x = Math.max(0, Math.min(1, xPx / renderW));
+    const y = Math.max(0, Math.min(1, yPx / renderH));
+    return { x, y };
+  };
+
+
   const handleCalibrationVideoClick = (event) => {
     if (!calibrationMode) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect?.width || !rect?.height) return;
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    const mapped = mapPointerToVisibleVideo(event);
+    if (!mapped) return;
+    const { x, y } = mapped;
 
     const step = CALIBRATION_WIZARD_STEPS[calibrationStepIndex] || CALIBRATION_WIZARD_STEPS[CALIBRATION_WIZARD_STEPS.length - 1];
     const nextPoints = (() => {
@@ -955,7 +991,7 @@ export default function Profile({ user, setUser }) {
                     autoPlay
                     playsInline
                     muted
-                    className={`w-full h-full ${calibrationMode ? 'object-cover' : 'object-contain'} bg-black`}
+                    className="w-full h-full object-contain bg-black"
                     style={{ transform: calibrationMode ? 'scale(1)' : `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
                   />
                   {calibrationPoints.map((p, idx) => (
@@ -1061,7 +1097,7 @@ export default function Profile({ user, setUser }) {
                       autoPlay
                       playsInline
                       muted
-                      className={`w-full h-full ${calibrationMode ? 'object-cover' : 'object-contain'} bg-black`}
+                      className="w-full h-full object-contain bg-black"
                       style={{ transform: calibrationMode ? 'scale(1)' : `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
                     />
                     {calibrationPoints.map((pt, idx) => (
