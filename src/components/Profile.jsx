@@ -404,6 +404,7 @@ export default function Profile({ user, setUser }) {
   const [calibrationPoints, setCalibrationPoints] = useState([]);
   const [calibrationStepIndex, setCalibrationStepIndex] = useState(0);
   const [calibrationFullscreen, setCalibrationFullscreen] = useState(false);
+  const [calibrationBox, setCalibrationBox] = useState({ offsetXRatio: 0, offsetYRatio: 0, renderWRatio: 1, renderHRatio: 1 });
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -687,7 +688,7 @@ export default function Profile({ user, setUser }) {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect?.width || !rect?.height) return null;
 
-    const videoEl = previewRef.current;
+    const videoEl = event.currentTarget?.querySelector('video') || previewRef.current;
     const videoW = Number(videoEl?.videoWidth) || 16;
     const videoH = Number(videoEl?.videoHeight) || 9;
 
@@ -716,7 +717,16 @@ export default function Profile({ user, setUser }) {
 
     const x = Math.max(0, Math.min(1, xPx / renderW));
     const y = Math.max(0, Math.min(1, yPx / renderH));
-    return { x, y };
+    return {
+      x,
+      y,
+      box: {
+        offsetXRatio: offsetX / rect.width,
+        offsetYRatio: offsetY / rect.height,
+        renderWRatio: renderW / rect.width,
+        renderHRatio: renderH / rect.height,
+      }
+    };
   };
 
 
@@ -724,7 +734,8 @@ export default function Profile({ user, setUser }) {
     if (!calibrationMode) return;
     const mapped = mapPointerToVisibleVideo(event);
     if (!mapped) return;
-    const { x, y } = mapped;
+    const { x, y, box } = mapped;
+    if (box) setCalibrationBox(box);
 
     const step = CALIBRATION_WIZARD_STEPS[calibrationStepIndex] || CALIBRATION_WIZARD_STEPS[CALIBRATION_WIZARD_STEPS.length - 1];
     const nextPoints = (() => {
@@ -998,7 +1009,7 @@ export default function Profile({ user, setUser }) {
                     <span
                       key={`${idx}-${p.x}-${p.y}`}
                       className="absolute w-3 h-3 rounded-full bg-red-500 border border-white"
-                      style={{ left: `calc(${(p.x * 100).toFixed(3)}% - 6px)`, top: `calc(${(p.y * 100).toFixed(3)}% - 6px)` }}
+                      style={{ left: `calc(${((calibrationBox.offsetXRatio + p.x * calibrationBox.renderWRatio) * 100).toFixed(3)}% - 6px)`, top: `calc(${((calibrationBox.offsetYRatio + p.y * calibrationBox.renderHRatio) * 100).toFixed(3)}% - 6px)` }}
                     />
                   ))}
                 </div>
@@ -1104,7 +1115,7 @@ export default function Profile({ user, setUser }) {
                       <span
                         key={`fs-${idx}-${pt.x}-${pt.y}`}
                         className="absolute w-4 h-4 rounded-full bg-red-500 border-2 border-white"
-                        style={{ left: `calc(${(pt.x * 100).toFixed(3)}% - 8px)`, top: `calc(${(pt.y * 100).toFixed(3)}% - 8px)` }}
+                        style={{ left: `calc(${((calibrationBox.offsetXRatio + pt.x * calibrationBox.renderWRatio) * 100).toFixed(3)}% - 8px)`, top: `calc(${((calibrationBox.offsetYRatio + pt.y * calibrationBox.renderHRatio) * 100).toFixed(3)}% - 8px)` }}
                       />
                     ))}
                   </div>
