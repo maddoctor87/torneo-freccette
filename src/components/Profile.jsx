@@ -3,6 +3,15 @@ import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { API_BASE_URL, API_ENDPOINTS, getApiUrl } from '../config/apiConfig';
 import { useViewport } from '../hooks/useViewport';
 
+const CALIBRATION_WIZARD_STEPS = [
+  { id: 'top', label: '1) Alto (20)', hint: 'Clicca il bordo esterno del doppio in alto (zona 20).', required: true },
+  { id: 'right', label: '2) Destra', hint: 'Clicca il bordo esterno del doppio a destra.', required: true },
+  { id: 'bottom', label: '3) Basso', hint: 'Clicca il bordo esterno del doppio in basso.', required: true },
+  { id: 'left', label: '4) Sinistra', hint: 'Clicca il bordo esterno del doppio a sinistra.', required: true },
+  { id: 'sb', label: '5) S-Bull (opzionale)', hint: 'Clicca il centro del bull esterno (anello verde).', required: false },
+  { id: 'db', label: '6) D-Bull (opzionale)', hint: 'Clicca il centro del bull interno (rosso).', required: false },
+];
+
 const toMarkValue = (value) => {
   if (typeof value === 'number' && value >= 0 && value <= 3) return value;
   if (typeof value === 'string') {
