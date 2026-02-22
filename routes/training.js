@@ -610,6 +610,43 @@ const parseSessionRow = (row) => {
   };
 };
 
+
+const AUTOSCORE_BOARD = {
+  center: 0.5,
+  rDoubleOuter: 132 / 320,
+  rDoubleInner: 118 / 320,
+  rTripleOuter: 92 / 320,
+  rTripleInner: 78 / 320,
+  rSBull: 20 / 320,
+  rDBull: 9 / 320,
+  order: [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5],
+};
+
+function autoscoreCodeFromPoint(xNorm, yNorm) {
+  const x = Number(xNorm);
+  const y = Number(yNorm);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return 'M';
+  const dx = x - AUTOSCORE_BOARD.center;
+  const dy = y - AUTOSCORE_BOARD.center;
+  const r = Math.sqrt(dx * dx + dy * dy);
+
+  if (r > AUTOSCORE_BOARD.rDoubleOuter) return 'M';
+  if (r <= AUTOSCORE_BOARD.rDBull) return 'DB';
+  if (r <= AUTOSCORE_BOARD.rSBull) return 'SB';
+
+  const angleRad = Math.atan2(dy, dx);
+  const angleDeg = (angleRad * 180) / Math.PI;
+  const fromTop = (angleDeg + 90 + 360) % 360;
+  const seg = 360 / AUTOSCORE_BOARD.order.length;
+  const idx = Math.floor((fromTop + seg / 2) / seg) % AUTOSCORE_BOARD.order.length;
+  const num = AUTOSCORE_BOARD.order[idx];
+
+  if (r >= AUTOSCORE_BOARD.rDoubleInner) return `D${num}`;
+  if (r >= AUTOSCORE_BOARD.rTripleOuter) return `S${num}O`;
+  if (r >= AUTOSCORE_BOARD.rTripleInner) return `T${num}`;
+  return `S${num}I`;
+}
+
 const ensureSessionOwner = (req, res, session) => {
   if (!session) return false;
   if (req.user.role === 'admin') return true;
@@ -720,6 +757,13 @@ router.put('/training/sessions/:id', authenticateToken, (req, res) => {
       );
     }
   );
+});
+
+
+router.post('/training/autoscore/score-point', authenticateToken, (req, res) => {
+  const { x, y } = req.body || {};
+  const code = autoscoreCodeFromPoint(x, y);
+  return res.json({ code, x: Number(x), y: Number(y), ts: new Date().toISOString() });
 });
 
 export default router;

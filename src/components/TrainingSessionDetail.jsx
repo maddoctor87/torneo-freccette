@@ -578,6 +578,9 @@ function TrainingSessionDetail() {
   const [videoError, setVideoError] = useState('');
   const [videoReady, setVideoReady] = useState(false);
   const [videoRetryKey, setVideoRetryKey] = useState(0);
+  const [autoscoreEnabled, setAutoscoreEnabled] = useState(false);
+  const [autoscoreBusy, setAutoscoreBusy] = useState(false);
+  const [autoscoreLast, setAutoscoreLast] = useState('');
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
 
@@ -1252,6 +1255,40 @@ function TrainingSessionDetail() {
             if (boardDisabled) return;
             applyPower33Shot(section.id, activeTurnIndex, dartsPerTurn, code);
           };
+
+          const handlePower33AutoScoreClick = async (event) => {
+            if (!autoscoreEnabled || boardDisabled || autoscoreBusy) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (!rect?.width || !rect?.height) return;
+            const rawX = ((event.clientX - rect.left) / rect.width) * DARTBOARD_SIZE;
+            const rawY = ((event.clientY - rect.top) / rect.height) * DARTBOARD_SIZE;
+            const x = Math.max(0, Math.min(1, rawX / DARTBOARD_SIZE));
+            const y = Math.max(0, Math.min(1, rawY / DARTBOARD_SIZE));
+
+            setAutoscoreBusy(true);
+            setAutoscoreLast('');
+            try {
+              const res = await fetchWithAuth(getApiUrl('/api/training/autoscore/score-point'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ x, y })
+              });
+              if (!res?.ok) {
+                const data = await res?.json?.().catch(() => ({}));
+                throw new Error(data?.error || 'Autoscore non disponibile');
+              }
+              const data = await res.json();
+              const code = data?.code;
+              if (code) {
+                handlePower33BoardShot(code);
+                setAutoscoreLast(code);
+              }
+            } catch (err) {
+              setAutoscoreLast(`errore: ${err.message}`);
+            } finally {
+              setAutoscoreBusy(false);
+            }
+          };
           return (
             <div key={section.id} className="bg-white rounded shadow p-6">
               <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
@@ -1329,6 +1366,7 @@ function TrainingSessionDetail() {
                       viewBox={`0 0 ${DARTBOARD_SIZE} ${DARTBOARD_SIZE}`}
                       className={`w-72 h-72 ${boardDisabled ? 'opacity-60' : ''}`}
                       style={{ pointerEvents: boardDisabled ? 'none' : 'auto' }}
+                      onClick={handlePower33AutoScoreClick}
                     >
                       <circle cx={DARTBOARD_CENTER} cy={DARTBOARD_CENTER} r={R_DOUBLE_OUTER + 6} fill="#0f172a" />
                       {dartboardSegments.map((segment) => {
@@ -1350,7 +1388,7 @@ function TrainingSessionDetail() {
                             opacity={opacity}
                             className={boardDisabled ? '' : 'cursor-pointer hover:opacity-90'}
                             onClick={() => {
-                              if (!boardDisabled) handlePower33BoardShot(segment.code);
+                              if (!boardDisabled && !autoscoreEnabled) handlePower33BoardShot(segment.code);
                             }}
                           >
                             <title>{segment.code}</title>
@@ -1367,7 +1405,7 @@ function TrainingSessionDetail() {
                         opacity={bullAvailable ? 1 : (bullUnlocked ? 0.45 : 0.25)}
                         className={!boardDisabled ? 'cursor-pointer hover:opacity-90' : ''}
                         onClick={() => {
-                          if (!boardDisabled) handlePower33BoardShot('SB');
+                          if (!boardDisabled && !autoscoreEnabled) handlePower33BoardShot('SB');
                         }}
                       >
                         <title>S-Bull</title>
@@ -1382,7 +1420,7 @@ function TrainingSessionDetail() {
                         opacity={bullAvailable ? 1 : (bullUnlocked ? 0.45 : 0.25)}
                         className={!boardDisabled ? 'cursor-pointer hover:opacity-90' : ''}
                         onClick={() => {
-                          if (!boardDisabled) handlePower33BoardShot('DB');
+                          if (!boardDisabled && !autoscoreEnabled) handlePower33BoardShot('DB');
                         }}
                       >
                         <title>D-Bull</title>
@@ -1435,7 +1473,14 @@ function TrainingSessionDetail() {
                       <>Nessun turno attivo.</>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 items-center flex-wrap">
+                    <button
+                      type="button"
+                      className={`px-3 py-1 rounded text-xs font-semibold ${autoscoreEnabled ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
+                      onClick={() => setAutoscoreEnabled((v) => !v)}
+                    >
+                      Autoscore {autoscoreEnabled ? 'ON' : 'OFF'}
+                    </button>
                     <button
                       type="button"
                       className="px-3 py-1 rounded text-xs font-semibold bg-gray-200 text-gray-700 hover:bg-gray-300 disabled:opacity-50"
@@ -1444,7 +1489,14 @@ function TrainingSessionDetail() {
                     >
                       Miss
                     </button>
+                    {autoscoreBusy && <span className="text-xs text-gray-500">rilevamento...</span>}
+                    {autoscoreLast && <span className="text-xs text-blue-700">ultimo: {autoscoreLast}</span>}
                   </div>
+                  {autoscoreEnabled && (
+                    <div className="text-xs text-blue-700">
+                      Modalità autoscore: clicca sul bersaglio, il backend converte coordinate → colpo.
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-3">
                   {power33State.turnStates.map((state, entryIndex) => {
