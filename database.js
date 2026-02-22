@@ -159,6 +159,8 @@ db.serialize(() => {
       video_fps INTEGER,
       muted_by_default INTEGER DEFAULT 1,
       video_enabled INTEGER DEFAULT 1,
+      video_zoom_local REAL DEFAULT 1.0,
+      autoscore_calibration TEXT,
       updated_at TEXT,
       FOREIGN KEY (user_id) REFERENCES users(id)
     )
@@ -178,6 +180,8 @@ db.serialize(() => {
   db.run(`ALTER TABLE user_devices ADD COLUMN video_enabled INTEGER`, () => {});
   db.run(`ALTER TABLE user_devices ADD COLUMN video_resolution TEXT`, () => {});
   db.run(`ALTER TABLE user_devices ADD COLUMN video_fps INTEGER`, () => {});
+  db.run(`ALTER TABLE user_devices ADD COLUMN video_zoom_local REAL DEFAULT 1.0`, () => {});
+  db.run(`ALTER TABLE user_devices ADD COLUMN autoscore_calibration TEXT`, () => {});
 
   // Rating e stats giocatori
   db.run(`

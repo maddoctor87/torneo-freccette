@@ -581,9 +581,8 @@ function TrainingSessionDetail() {
   const [autoscoreEnabled, setAutoscoreEnabled] = useState(false);
   const [autoscoreBusy, setAutoscoreBusy] = useState(false);
   const [autoscoreLast, setAutoscoreLast] = useState('');
-  const [calibrationMode, setCalibrationMode] = useState(false);
-  const [calibrationPoints, setCalibrationPoints] = useState([]);
   const [calibrationSavedAt, setCalibrationSavedAt] = useState('');
+  const [calibrationPointsCount, setCalibrationPointsCount] = useState(0);
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
 
@@ -710,54 +709,20 @@ function TrainingSessionDetail() {
 
 
   useEffect(() => {
-    const loadCalibration = async () => {
+    const loadCalibrationFromProfile = async () => {
       try {
-        const res = await fetchWithAuth(getApiUrl(`/api/training/autoscore/calibration/${sessionId}`));
+        const res = await fetchWithAuth(getApiUrl(API_ENDPOINTS.ME_DEVICES));
         if (!res?.ok) return;
         const data = await res.json();
-        const points = Array.isArray(data?.calibration?.points) ? data.calibration.points : [];
-        setCalibrationPoints(points);
-        setCalibrationSavedAt(data?.calibration?.updatedAt || '');
+        const points = Array.isArray(data?.autoscoreCalibration?.points) ? data.autoscoreCalibration.points : [];
+        setCalibrationPointsCount(points.length);
+        setCalibrationSavedAt(data?.autoscoreCalibration?.updatedAt || '');
       } catch {
         // ignore
       }
     };
-    loadCalibration();
-  }, [sessionId]);
-
-  const handleCalibrationClick = (event) => {
-    if (!calibrationMode) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect?.width || !rect?.height) return;
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    setCalibrationPoints((prev) => [...prev, { x, y }].slice(0, 8));
-  };
-
-  const saveCalibration = async () => {
-    if (!session?.id) return;
-    if (calibrationPoints.length < 4) {
-      setVideoError('Calibrazione: servono almeno 4 punti.');
-      return;
-    }
-    try {
-      const res = await fetchWithAuth(getApiUrl(`/api/training/autoscore/calibration/${session.id}`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ points: calibrationPoints })
-      });
-      if (!res?.ok) {
-        const data = await res?.json?.().catch(() => ({}));
-        throw new Error(data?.error || 'Errore salvataggio calibrazione');
-      }
-      const data = await res.json();
-      setCalibrationSavedAt(data?.calibration?.updatedAt || new Date().toISOString());
-      setMessage('Calibrazione salvata.');
-      setCalibrationMode(false);
-    } catch (err) {
-      setVideoError(err?.message || 'Errore calibrazione.');
-    }
-  };
+    loadCalibrationFromProfile();
+  }, []);
 
   const updateEntryField = (sectionId, entryIndex, field, value) => {
     setFormData((prev) => {
@@ -966,7 +931,6 @@ function TrainingSessionDetail() {
               <div
                 className="w-full max-w-md overflow-hidden rounded border bg-black relative"
                 style={{ aspectRatio: '16 / 9' }}
-                onClick={handleCalibrationClick}
               >
                 <video
                   ref={previewRef}
@@ -975,13 +939,6 @@ function TrainingSessionDetail() {
                   playsInline
                   className="w-full h-full object-cover"
                 />
-                {calibrationPoints.map((p, idx) => (
-                  <span
-                    key={`${idx}-${p.x}-${p.y}`}
-                    className="absolute w-3 h-3 rounded-full bg-red-500 border border-white"
-                    style={{ left: `calc(${(p.x * 100).toFixed(3)}% - 6px)`, top: `calc(${(p.y * 100).toFixed(3)}% - 6px)` }}
-                  />
-                ))}
               </div>
               {!videoReady && !videoError && <div className="text-xs text-gray-500 mt-2">Avvio webcam...</div>}
               {videoError && <div className="text-xs text-red-600 mt-2">{videoError}</div>}
@@ -993,35 +950,11 @@ function TrainingSessionDetail() {
                 >
                   Riavvia anteprima
                 </button>
-                <button
-                  type="button"
-                  className={`px-3 py-1 text-xs rounded ${calibrationMode ? 'bg-blue-600 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'}`}
-                  onClick={() => setCalibrationMode((v) => !v)}
-                >
-                  Calibrazione {calibrationMode ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  className="px-3 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 text-gray-800"
-                  onClick={() => setCalibrationPoints([])}
-                >
-                  Reset punti
-                </button>
-                <button
-                  type="button"
-                  className="px-3 py-1 text-xs rounded bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
-                  disabled={calibrationPoints.length < 4}
-                  onClick={saveCalibration}
-                >
-                  Salva calibrazione
-                </button>
+
               </div>
               <div className="text-xs text-gray-500 mt-1">
-                Punti calibrazione: <strong>{calibrationPoints.length}</strong>{calibrationSavedAt ? ` • salvata: ${new Date(calibrationSavedAt).toLocaleString('it-IT')}` : ''}
+                Calibrazione da profilo: <strong>{calibrationPointsCount}</strong> punti{calibrationSavedAt ? ` • salvata: ${new Date(calibrationSavedAt).toLocaleString('it-IT')}` : ''}
               </div>
-              {calibrationMode && (
-                <div className="text-xs text-blue-700 mt-1">Modalità calibrazione attiva: clicca sul video i punti del bordo bersaglio (almeno 4).</div>
-              )}
             </>
           )}
         </div>

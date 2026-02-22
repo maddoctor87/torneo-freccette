@@ -1,8 +1,37 @@
 import express from 'express';
+import { execFile } from 'child_process';
 import authenticateToken from '../middlewares/authenticateToken.js';
 import db from '../database.js';
 
 const router = express.Router();
+
+let currentCameraZoom = 1.0;
+const CAMERA_ZOOM_MIN = 1.0;
+const CAMERA_ZOOM_MAX = 6.0;
+const CAMERA_ZOOM_STEP = 0.1;
+const CAMERA_ZOOM_OWNER = process.env.CAMERA_ZOOM_OWNER || 'mad';
+
+function clampZoom(value) {
+  return Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, Number(value) || CAMERA_ZOOM_MIN));
+}
+
+function applyCameraZoomOnPc(zoomValue, callback) {
+  const targetZoom = clampZoom(zoomValue).toFixed(2);
+  const sshArgs = [
+    '-i', '/root/.ssh/id_ed25519_wirtual_sync',
+    '-o', 'BatchMode=yes',
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'UserKnownHostsFile=/dev/null',
+    '-o', 'ConnectTimeout=8',
+    'mad@100.122.195.67',
+    `cd '/home/mad/Scrivania/wirtual webcam' && SKIP_V4L2_SETUP=1 ZOOM=${targetZoom} ./cam.sh`
+  ];
+
+  execFile('ssh', sshArgs, { timeout: 20000 }, (err, stdout, stderr) => {
+    if (err) return callback(err);
+    callback(null, { zoom: Number(targetZoom), stdout: stdout || '', stderr: stderr || '' });
+  });
+}
 
 /**
  * FASE 2: Risoluzione query N+1 con JOIN ottimizzate
@@ -246,7 +275,7 @@ router.get('/me', authenticateToken, (req, res) => {
 });
 
 // FASE 2: Lista utenti admin con paginazione
-router.get('/admin/users', authenticateToken, (req, res) => {
+router.get('/admin/users-advanced', authenticateToken, (req, res) => {
   if (req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Accesso negato' });
   }
@@ -401,9 +430,13 @@ router.get('/me/history', authenticateToken, (req, res) => {
 
 // Preferenze dispositivi AV
 router.get('/me/devices', authenticateToken, (req, res) => {
-  db.get('SELECT audio_device_id, audio_label, video_device_id, video_label, video_resolution, video_fps, muted_by_default, video_enabled FROM user_devices WHERE user_id = ?', [req.user.id], (err, row) => {
+  db.get('SELECT audio_device_id, audio_label, video_device_id, video_label, video_resolution, video_fps, muted_by_default, video_enabled, video_zoom_local, autoscore_calibration FROM user_devices WHERE user_id = ?', [req.user.id], (err, row) => {
     if (err) return res.status(500).json({ error: 'Errore DB' });
     if (!row) return res.json(null);
+    let autoscoreCalibration = null;
+    if (row.autoscore_calibration) {
+      try { autoscoreCalibration = JSON.parse(row.autoscore_calibration); } catch { autoscoreCalibration = null; }
+    }
     res.json({
       audioDeviceId: row.audio_device_id || '',
       audioLabel: row.audio_label || '',
@@ -412,7 +445,9 @@ router.get('/me/devices', authenticateToken, (req, res) => {
       videoResolution: row.video_resolution || '',
       videoFps: row.video_fps || null,
       mutedByDefault: !!row.muted_by_default,
-      videoEnabled: row.video_enabled === null || row.video_enabled === undefined ? true : !!row.video_enabled
+      videoEnabled: row.video_enabled === null || row.video_enabled === undefined ? true : !!row.video_enabled,
+      videoZoomLocal: Number(row.video_zoom_local || 1.0),
+      autoscoreCalibration
     });
   });
 });
@@ -426,11 +461,13 @@ router.post('/me/devices', authenticateToken, (req, res) => {
     videoResolution = '',
     videoFps = null,
     mutedByDefault = true,
-    videoEnabled = true
+    videoEnabled = true,
+    videoZoomLocal = 1.0,
+    autoscoreCalibration = null
   } = req.body || {};
   db.run(
-    `INSERT INTO user_devices (user_id, audio_device_id, audio_label, video_device_id, video_label, video_resolution, video_fps, muted_by_default, video_enabled, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `INSERT INTO user_devices (user_id, audio_device_id, audio_label, video_device_id, video_label, video_resolution, video_fps, muted_by_default, video_enabled, video_zoom_local, autoscore_calibration, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(user_id) DO UPDATE SET
        audio_device_id=excluded.audio_device_id,
        audio_label=excluded.audio_label,
@@ -440,6 +477,8 @@ router.post('/me/devices', authenticateToken, (req, res) => {
        video_fps=excluded.video_fps,
        muted_by_default=excluded.muted_by_default,
        video_enabled=excluded.video_enabled,
+       video_zoom_local=excluded.video_zoom_local,
+       autoscore_calibration=excluded.autoscore_calibration,
        updated_at=excluded.updated_at`,
     [
       req.user.id,
@@ -450,7 +489,9 @@ router.post('/me/devices', authenticateToken, (req, res) => {
       videoResolution || '',
       videoFps || null,
       mutedByDefault ? 1 : 0,
-      videoEnabled ? 1 : 0
+      videoEnabled ? 1 : 0,
+      clampZoom(videoZoomLocal),
+      autoscoreCalibration ? JSON.stringify(autoscoreCalibration) : null
     ],
     function (err) {
       if (err) {
@@ -460,6 +501,40 @@ router.post('/me/devices', authenticateToken, (req, res) => {
       res.json({ ok: true });
     }
   );
+});
+
+// Stato zoom camera remota
+router.get('/camera/zoom', authenticateToken, (req, res) => {
+  const canControl = req.user?.nickname === CAMERA_ZOOM_OWNER || req.user?.role === 'admin';
+  res.json({ ok: true, zoom: currentCameraZoom, canControl, owner: CAMERA_ZOOM_OWNER });
+});
+
+// Controllo zoom camera remota (cam.sh su PC)
+router.post('/camera/zoom', authenticateToken, (req, res) => {
+  const { action = 'in', value } = req.body || {};
+
+  const canControl = req.user?.nickname === CAMERA_ZOOM_OWNER || req.user?.role === 'admin';
+  if (!canControl) {
+    return res.status(403).json({ error: 'Non autorizzato al controllo zoom remoto.' });
+  }
+
+  let nextZoom = currentCameraZoom;
+  if (action === 'in') nextZoom = currentCameraZoom + CAMERA_ZOOM_STEP;
+  else if (action === 'out') nextZoom = currentCameraZoom - CAMERA_ZOOM_STEP;
+  else if (action === 'set') nextZoom = Number(value);
+  else if (action === 'reset') nextZoom = CAMERA_ZOOM_MIN;
+  else return res.status(400).json({ error: 'Azione zoom non valida.' });
+
+  nextZoom = clampZoom(nextZoom);
+
+  applyCameraZoomOnPc(nextZoom, (err) => {
+    if (err) {
+      return res.status(500).json({ error: `Errore applicazione zoom remoto: ${err.message}` });
+    }
+
+    currentCameraZoom = nextZoom;
+    return res.json({ ok: true, zoom: currentCameraZoom, action });
+  });
 });
 
 // Aggiorna profilo (nickname, foto)

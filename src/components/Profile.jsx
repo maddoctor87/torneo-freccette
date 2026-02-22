@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import { API_BASE_URL } from '../config/apiConfig';
+import { API_BASE_URL, API_ENDPOINTS, getApiUrl } from '../config/apiConfig';
+import { useViewport } from '../hooks/useViewport';
 
 const toMarkValue = (value) => {
   if (typeof value === 'number' && value >= 0 && value <= 3) return value;
@@ -348,6 +349,7 @@ const computeTrainingKpis = (sessions) => {
 };
 
 export default function Profile({ user, setUser }) {
+  const viewport = useViewport();
   const [activeTab, setActiveTab] = useState('profile');
   const [profile, setProfile] = useState({
     nickname: user?.nickname || '',
@@ -365,7 +367,9 @@ export default function Profile({ user, setUser }) {
     videoResolution: '',
     videoFps: '',
     mutedByDefault: true,
-    videoEnabled: true
+    videoEnabled: true,
+    videoZoomLocal: 1.0,
+    autoscoreCalibration: null
   });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -386,11 +390,14 @@ export default function Profile({ user, setUser }) {
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
   const autoInitRef = useRef(false);
+  const zoomAutosaveTimerRef = useRef(null);
+  const [calibrationMode, setCalibrationMode] = useState(false);
+  const [calibrationPoints, setCalibrationPoints] = useState([]);
 
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const res = await fetchWithAuth(`${API_BASE_URL}/me`);
+        const res = await fetchWithAuth(getApiUrl(API_ENDPOINTS.ME));
         if (res.ok) {
           const data = await res.json();
             setProfile({
@@ -427,7 +434,9 @@ export default function Profile({ user, setUser }) {
             videoResolution: data.videoResolution || '',
             videoFps: data.videoFps || '',
             mutedByDefault: data.mutedByDefault ?? true,
-            videoEnabled: data.videoEnabled ?? true
+            videoEnabled: data.videoEnabled ?? true,
+            videoZoomLocal: Number(data.videoZoomLocal || 1.0),
+            autoscoreCalibration: data.autoscoreCalibration || null
           });
         }
       } catch { /* ignore */ }
@@ -543,7 +552,45 @@ export default function Profile({ user, setUser }) {
     }
   };
 
-  if (!user) return null;
+  // Zoom remoto camera disabilitato: usiamo solo zoom locale per utente.
+
+  useEffect(() => {
+    setCalibrationPoints(Array.isArray(devicePrefs?.autoscoreCalibration?.points) ? devicePrefs.autoscoreCalibration.points : []);
+  }, [devicePrefs?.autoscoreCalibration]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    if (activeTab !== 'profile') return;
+
+    if (zoomAutosaveTimerRef.current) {
+      window.clearTimeout(zoomAutosaveTimerRef.current);
+    }
+
+    zoomAutosaveTimerRef.current = window.setTimeout(async () => {
+      try {
+        const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/devices`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(devicePrefs)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'Errore salvataggio zoom locale');
+        }
+      } catch {
+        // keep silent to avoid noisy UX on slider movement
+      }
+    }, 500);
+
+    return () => {
+      if (zoomAutosaveTimerRef.current) {
+        window.clearTimeout(zoomAutosaveTimerRef.current);
+        zoomAutosaveTimerRef.current = null;
+      }
+    };
+  }, [devicePrefs.videoZoomLocal, user?.id, activeTab]);
+
+  // Keep hooks order stable: avoid early return before hook declarations.
   const baseUrl = import.meta.env.BASE_URL ? import.meta.env.BASE_URL.replace(/\/$/, '') : '';
   const avatarOptions = avatarList.length
     ? avatarList.map(f => f.startsWith('http') ? f : `${baseUrl}${f}`)
@@ -560,19 +607,30 @@ export default function Profile({ user, setUser }) {
 
   const requestDevicePermissions = async (silent = false) => {
     if (!silent) {
-      setError(''); setMessage('');
+      setError('');
+      setMessage('Rilevazione dispositivi in corso...');
     }
+
+    if (!navigator?.mediaDevices?.enumerateDevices) {
+      if (!silent) setError('MediaDevices non supportato dal browser/app.');
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      // Enumerazione passiva: non apre stream, evita blocchi con webcam virtuali.
       const list = await navigator.mediaDevices.enumerateDevices();
-      setDevices({
-        audio: list.filter(d => d.kind === 'audioinput'),
-        video: list.filter(d => d.kind === 'videoinput')
-      });
-      stream.getTracks().forEach(t => t.stop());
-      if (!silent) setMessage('Dispositivi rilevati.');
+      const audio = list.filter(d => d.kind === 'audioinput');
+      const video = list.filter(d => d.kind === 'videoinput');
+      setDevices({ audio, video });
+
+      if (!silent) {
+        setMessage(`Dispositivi rilevati: ${audio.length} microfoni, ${video.length} videocamere.`);
+      }
     } catch (err) {
-      if (!silent) setError(`Impossibile accedere ai dispositivi: ${err.message}`);
+      if (!silent) {
+        const reason = err?.message || err?.name || 'errore di enumerazione dispositivi';
+        setError(`Impossibile leggere i dispositivi: ${reason}`);
+      }
     }
   };
 
@@ -601,21 +659,42 @@ export default function Profile({ user, setUser }) {
     if (previewStreamRef.current) {
       previewStreamRef.current.getTracks().forEach(t => t.stop());
     }
+    if (zoomAutosaveTimerRef.current) {
+      window.clearTimeout(zoomAutosaveTimerRef.current);
+      zoomAutosaveTimerRef.current = null;
+    }
   }, []);
 
-  // Avvia automaticamente rilevazione dispositivi e anteprima (chiederà permessi al browser)
+  // Non avviare automaticamente getUserMedia: evita prompt aggressivi/crash su webcam virtuali.
   useEffect(() => {
     if (autoInitRef.current) return;
     autoInitRef.current = true;
-    (async () => {
-      await requestDevicePermissions(true);
-      await startPreview(true);
-    })();
   }, []);
 
+
+  const handleCalibrationVideoClick = (event) => {
+    if (!calibrationMode) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect?.width || !rect?.height) return;
+    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    setCalibrationPoints((prev) => [...prev, { x, y }].slice(0, 8));
+    setDevicePrefs((prev) => ({
+      ...prev,
+      autoscoreCalibration: {
+        ...(prev.autoscoreCalibration || {}),
+        points: [...(Array.isArray(prev?.autoscoreCalibration?.points) ? prev.autoscoreCalibration.points : []), { x, y }].slice(0, 8),
+        updatedAt: new Date().toISOString(),
+        source: 'profile-video-click'
+      }
+    }));
+  };
+
+  if (!user) return null;
+
   return (
-    <div className="max-w-5xl mx-auto">
-      <h1 className="text-2xl font-bold mb-4">Profilo utente</h1>
+    <div className={`max-w-6xl mx-auto px-3 sm:px-4 ${viewport.isShort ? 'py-2' : ''}`}>
+      <h1 className="text-xl sm:text-2xl font-bold mb-4">Profilo utente</h1>
       <div className="flex flex-wrap gap-2 border-b border-gray-200 mb-4">
         <button
           type="button"
@@ -636,7 +715,7 @@ export default function Profile({ user, setUser }) {
       {message && <div className="mb-3 text-green-600">{message}</div>}
       {activeTab === 'profile' && (
         <>
-          <div className="grid md:grid-cols-2 gap-6">
+          <div className={`grid ${viewport.isTablet || viewport.isDesktop ? 'lg:grid-cols-2' : 'grid-cols-1'} gap-4 sm:gap-6`}>
             <form onSubmit={saveProfile} className="bg-white rounded shadow p-4 space-y-3">
               <h2 className="font-semibold text-lg">Dati profilo</h2>
               <div>
@@ -814,10 +893,74 @@ export default function Profile({ user, setUser }) {
                 />
               </div>
               <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded">Salva dispositivi</button>
+
+              <div className="mt-3 border rounded p-3 bg-gray-50">
+                <div className="text-sm font-semibold mb-2">Zoom digitale locale (solo tuo)</div>
+                <div className="text-xs text-gray-600 mb-2">Valore: {Number(devicePrefs.videoZoomLocal || 1).toFixed(2)}x (max 6.00x)</div>
+                <div className="mb-2">
+                  <input
+                    type="range"
+                    min="1"
+                    max="6"
+                    step="0.05"
+                    value={Number(devicePrefs.videoZoomLocal || 1)}
+                    onChange={(e) => {
+                      const z = Number(e.target.value);
+                      setDevicePrefs(prev => ({ ...prev, videoZoomLocal: z }));
+                      try { localStorage.setItem('videoZoomLocal', String(z)); } catch { /* ignore */ }
+                    }}
+                    className="w-full"
+                  />
+                </div>
+                <div className="text-xs text-gray-500">
+                  Questo zoom è personale e non modifica la camera degli altri utenti.
+                </div>
+              </div>
+
               <div className="mt-3">
                 <div className="text-sm font-semibold mb-1">Anteprima video</div>
-                <div className="rounded border bg-black w-full max-w-xs overflow-hidden" style={{ aspectRatio: '4 / 3' }}>
-                  <video ref={previewRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black" />
+                <div
+                  className="rounded border bg-black w-full max-w-xs overflow-hidden relative"
+                  style={{ aspectRatio: '4 / 3' }}
+                  onClick={handleCalibrationVideoClick}
+                >
+                  <video
+                    ref={previewRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-contain bg-black"
+                    style={{ transform: `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
+                  />
+                  {calibrationPoints.map((p, idx) => (
+                    <span
+                      key={`${idx}-${p.x}-${p.y}`}
+                      className="absolute w-3 h-3 rounded-full bg-red-500 border border-white"
+                      style={{ left: `calc(${(p.x * 100).toFixed(3)}% - 6px)`, top: `calc(${(p.y * 100).toFixed(3)}% - 6px)` }}
+                    />
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 items-center">
+                  <button
+                    type="button"
+                    className={`px-3 py-1 text-xs rounded ${calibrationMode ? 'bg-blue-600 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'}`}
+                    onClick={() => setCalibrationMode((v) => !v)}
+                  >
+                    Calibrazione camera {calibrationMode ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    className="px-3 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 text-gray-800"
+                    onClick={() => {
+                      setCalibrationPoints([]);
+                      setDevicePrefs((prev) => ({ ...prev, autoscoreCalibration: null }));
+                    }}
+                  >
+                    Reset calibrazione
+                  </button>
+                </div>
+                <div className="text-xs text-gray-500 mt-1">
+                  Punti calibrazione profilo: <strong>{calibrationPoints.length}</strong> (salva dispositivi per rendere persistente)
                 </div>
               </div>
             </form>
