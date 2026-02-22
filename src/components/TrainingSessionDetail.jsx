@@ -729,6 +729,34 @@ function TrainingSessionDetail() {
 
 
 
+  const power33Context = useMemo(() => {
+    if (!routine || !formData) return null;
+    const routineSection = (routine.sections || []).find((sec) => sec.type === 'power-33');
+    if (!routineSection) return null;
+    const dataSection = (formData.sections || []).find((sec) => sec.id === routineSection.id);
+    if (!dataSection) return null;
+
+    const entries = dataSection.entries || [];
+    const turns = Number(routineSection.turns) || 5;
+    const dartsPerTurn = Number(routineSection.dartsPerTurn) || 3;
+    const startScore = Number(routineSection.startScore) || 33;
+    const allowedSectors = Array.isArray(routineSection.allowedSectors) ? routineSection.allowedSectors : [];
+    const state = computePower33State(entries, turns, dartsPerTurn, startScore, allowedSectors);
+
+    const activeTurnIndex = state.turnStates.findIndex((t) => !t.disableInputs);
+    const activeTurn = activeTurnIndex >= 0 ? state.turnStates[activeTurnIndex] : null;
+    const activeShotIndex = activeTurn ? activeTurn.normalizedShots.findIndex((shot) => isShotEmpty(shot)) : -1;
+    const boardDisabled = activeTurnIndex === -1 || state.isComplete || activeShotIndex < 0;
+
+    return {
+      sectionId: routineSection.id,
+      dartsPerTurn,
+      activeTurnIndex,
+      boardDisabled,
+    };
+  }, [routine, formData]);
+
+
   useEffect(() => {
     if (!autoscoreEnabled) return;
     if (!videoReady || !previewRef.current) return;
