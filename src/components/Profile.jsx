@@ -394,6 +394,7 @@ export default function Profile({ user, setUser }) {
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState([]);
   const [calibrationStepIndex, setCalibrationStepIndex] = useState(0);
+  const [calibrationFullscreen, setCalibrationFullscreen] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -963,6 +964,7 @@ export default function Profile({ user, setUser }) {
                     onClick={() => {
                       const next = !calibrationMode;
                       setCalibrationMode(next);
+                      setCalibrationFullscreen(next);
                       if (next) setCalibrationStepIndex(Math.min(calibrationPoints.length, CALIBRATION_WIZARD_STEPS.length - 1));
                     }}
                   >
@@ -1020,6 +1022,81 @@ export default function Profile({ user, setUser }) {
                   Salva dispositivi per rendere persistente la calibrazione.
                 </div>
               </div>
+
+              {calibrationMode && calibrationFullscreen && (
+                <div className="fixed inset-0 z-50 bg-black/90 p-4 sm:p-6 flex flex-col">
+                  <div className="flex items-center justify-between mb-3 text-white">
+                    <div>
+                      <div className="text-sm font-semibold">Wizard calibrazione - Schermo intero</div>
+                      <div className="text-xs opacity-80">{currentStep?.label} • {currentStep?.hint}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded bg-white/20 hover:bg-white/30 text-white text-sm"
+                      onClick={() => setCalibrationFullscreen(false)}
+                    >
+                      Chiudi fullscreen
+                    </button>
+                  </div>
+                  <div className="relative flex-1 min-h-0 rounded border border-white/20 overflow-hidden" onClick={handleCalibrationVideoClick}>
+                    <video
+                      ref={previewRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-contain bg-black"
+                      style={{ transform: `scale(${Number(devicePrefs.videoZoomLocal || 1)})`, transformOrigin: 'center center' }}
+                    />
+                    {calibrationPoints.map((pt, idx) => (
+                      <span
+                        key={`fs-${idx}-${pt.x}-${pt.y}`}
+                        className="absolute w-4 h-4 rounded-full bg-red-500 border-2 border-white"
+                        style={{ left: `calc(${(pt.x * 100).toFixed(3)}% - 8px)`, top: `calc(${(pt.y * 100).toFixed(3)}% - 8px)` }}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2 text-white">
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded bg-white/20 hover:bg-white/30 text-sm"
+                      onClick={() => {
+                        const next = calibrationPoints.slice(0, -1);
+                        setCalibrationPoints(next);
+                        setCalibrationStepIndex(Math.max(0, next.length));
+                        setDevicePrefs((prev) => ({
+                          ...prev,
+                          autoscoreCalibration: next.length
+                            ? { ...(prev.autoscoreCalibration || {}), points: next, updatedAt: new Date().toISOString(), source: 'profile-calibration-wizard' }
+                            : null
+                        }));
+                      }}
+                    >
+                      Annulla ultimo
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded bg-white/20 hover:bg-white/30 text-sm"
+                      onClick={() => {
+                        setCalibrationPoints([]);
+                        setCalibrationStepIndex(0);
+                        setDevicePrefs((prev) => ({ ...prev, autoscoreCalibration: null }));
+                      }}
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded bg-green-600 hover:bg-green-700 text-sm"
+                      onClick={() => {
+                        setCalibrationFullscreen(false);
+                        setCalibrationMode(false);
+                      }}
+                    >
+                      Fine wizard
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           </div>
 
