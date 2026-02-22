@@ -833,6 +833,62 @@ router.post('/training/autoscore/calibration/:sessionId', authenticateToken, (re
   );
 });
 
+
+router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, res) => {
+  const { imageBase64 } = req.body || {};
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    return res.status(400).json({ error: 'imageBase64 mancante.' });
+  }
+
+  const apiKey = process.env.ROBOFLOW_API_KEY;
+  const model = process.env.ROBOFLOW_MODEL || 'my-first-project-dhujd';
+  const version = process.env.ROBOFLOW_VERSION || '1';
+  if (!apiKey) {
+    return res.status(500).json({ error: 'ROBOFLOW_API_KEY non configurata.' });
+  }
+
+  const raw = imageBase64.includes(',') ? imageBase64.split(',', 2)[1] : imageBase64;
+
+  try {
+    const rfUrl = `https://detect.roboflow.com/${model}/${version}?api_key=${apiKey}&format=json`;
+    const rfRes = await fetch(rfUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: raw,
+    });
+    const rfJson = await rfRes.json().catch(() => ({}));
+    if (!rfRes.ok) {
+      return res.status(502).json({ error: rfJson?.error || 'Errore Roboflow detect.' });
+    }
+
+    const preds = Array.isArray(rfJson?.predictions) ? rfJson.predictions : [];
+    const tip = preds.find((p) => ['dart_tip', 'arrow_tip', 'dart'].includes(String(p?.class || '').toLowerCase()));
+    if (!tip) {
+      return res.json({ found: false, predictions: preds.slice(0, 10) });
+    }
+
+    const imgW = Number(rfJson?.image?.width || 0);
+    const imgH = Number(rfJson?.image?.height || 0);
+    if (!imgW || !imgH) {
+      return res.json({ found: false, error: 'Dimensioni immagine non disponibili', predictions: preds.slice(0, 10) });
+    }
+
+    const x = Math.max(0, Math.min(1, Number(tip.x) / imgW));
+    const y = Math.max(0, Math.min(1, Number(tip.y) / imgH));
+
+    return res.json({
+      found: true,
+      x,
+      y,
+      confidence: Number(tip.confidence || 0),
+      cls: tip.class,
+      predictions: preds.slice(0, 10),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Errore detector YOLO.' });
+  }
+});
+
 router.post('/training/autoscore/score-point', authenticateToken, (req, res) => {
   const { x, y } = req.body || {};
   const code = autoscoreCodeFromPoint(x, y);

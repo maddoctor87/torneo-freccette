@@ -1004,6 +1004,52 @@ function TrainingSessionDetail() {
   };
 
 
+  const runYoloDetection = async () => {
+    if (!previewRef.current || !power33Context || power33Context.boardDisabled || autoscoreBusy) return;
+    setAutoscoreBusy(true);
+    setDetectorStatus('YOLO: acquisizione frame');
+    try {
+      const video = previewRef.current;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas non disponibile');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageBase64 = canvas.toDataURL('image/jpeg', 0.9);
+
+      const yoloRes = await fetchWithAuth(getApiUrl('/api/training/autoscore/yolo-detect'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 })
+      });
+      const yoloJson = await yoloRes.json().catch(() => ({}));
+      if (!yoloRes?.ok) throw new Error(yoloJson?.error || 'Errore YOLO');
+      if (!yoloJson?.found) {
+        setDetectorStatus('YOLO: nessuna freccia rilevata');
+        return;
+      }
+
+      const scoreRes = await fetchWithAuth(getApiUrl('/api/training/autoscore/score-point'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ x: yoloJson.x, y: yoloJson.y })
+      });
+      const scoreJson = await scoreRes.json().catch(() => ({}));
+      if (!scoreRes?.ok) throw new Error(scoreJson?.error || 'Errore scoring');
+      if (scoreJson?.code) {
+        applyPower33Shot(power33Context.sectionId, power33Context.activeTurnIndex, power33Context.dartsPerTurn, scoreJson.code);
+        setAutoscoreLast(`${scoreJson.code} (YOLO ${(Number(yoloJson.confidence || 0) * 100).toFixed(0)}%)`);
+        setDetectorStatus('YOLO: colpo applicato');
+      }
+    } catch (err) {
+      setDetectorStatus(`YOLO errore: ${err?.message || 'sconosciuto'}`);
+    } finally {
+      setAutoscoreBusy(false);
+    }
+  };
+
+
   if (loading) {
     return <div className="text-center text-gray-600 py-10">Caricamento sessione...</div>;
   }
@@ -1654,6 +1700,7 @@ function TrainingSessionDetail() {
                       Miss
                     </button>
                     <button type="button" className="px-2 py-1 text-xs rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50" disabled={autoscoreBusy || boardDisabled} onClick={runAssistedDetection}>Rileva ultimo tiro</button>
+                    <button type="button" className="px-2 py-1 text-xs rounded bg-fuchsia-600 text-white hover:bg-fuchsia-700 disabled:opacity-50" disabled={autoscoreBusy || boardDisabled} onClick={runYoloDetection}>Rileva YOLO</button>
                     <select className="text-xs border rounded px-1 py-1" value={detectorSensitivity} onChange={(e) => setDetectorSensitivity(e.target.value)}>
                       <option value="low">Sensibilità bassa</option>
                       <option value="medium">Sensibilità media</option>
