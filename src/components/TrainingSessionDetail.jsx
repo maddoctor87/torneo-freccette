@@ -585,6 +585,8 @@ function TrainingSessionDetail() {
   const [calibrationPointsCount, setCalibrationPointsCount] = useState(0);
   const [calibrationPoints, setCalibrationPoints] = useState([]);
   const [detectorStatus, setDetectorStatus] = useState('idle');
+  const [detectorSensitivity, setDetectorSensitivity] = useState('medium');
+  const [detectorDebug, setDetectorDebug] = useState({ ratio: 0, quiet: 0, threshold: 0 });
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
 
@@ -820,6 +822,8 @@ function TrainingSessionDetail() {
     let lastTrigger = 0;
     let running = true;
 
+    const cfg = detectorSensitivity === 'high' ? { quiet: 0.015, spike: 0.03 } : detectorSensitivity === 'low' ? { quiet: 0.01, spike: 0.06 } : { quiet: 0.012, spike: 0.045 };
+
     const tick = async () => {
       if (!running) return;
       if (!video.videoWidth || !video.videoHeight) {
@@ -853,7 +857,7 @@ function TrainingSessionDetail() {
           }
           const total = (W / 2) * (H / 2);
           const ratio = changed / total;
-          if (ratio < 0.012) {
+          if (ratio < cfg.quiet) {
             quietFrames += 1;
             if (quietFrames >= 3) hadQuietWindow = true;
           } else {
@@ -861,7 +865,8 @@ function TrainingSessionDetail() {
           }
 
           const now = Date.now();
-          if (hadQuietWindow && ratio > 0.045 && (now - lastTrigger) > 1600 && changed > 20 && !autoscoreBusy) {
+          setDetectorDebug({ ratio, quiet: quietFrames, threshold: cfg.spike });
+          if (hadQuietWindow && ratio > cfg.spike && (now - lastTrigger) > 1200 && changed > 14 && !autoscoreBusy) {
             lastTrigger = now;
             quietFrames = 0;
             hadQuietWindow = false;
@@ -918,7 +923,85 @@ function TrainingSessionDetail() {
       running = false;
       setDetectorStatus('idle');
     };
-  }, [autoscoreEnabled, videoReady, calibrationPoints, power33Context, autoscoreBusy]);
+  }, [autoscoreEnabled, videoReady, calibrationPoints, power33Context, autoscoreBusy, detectorSensitivity]);
+
+
+  const runAssistedDetection = async () => {
+    if (!previewRef.current || !power33Context || power33Context.boardDisabled || autoscoreBusy) return;
+    if (!Array.isArray(calibrationPoints) || calibrationPoints.length < 4) {
+      setDetectorStatus('calibrazione mancante');
+      return;
+    }
+    const base = calibrationPoints.slice(0, 4);
+    const xs = base.map((p) => Number(p?.x)).filter(Number.isFinite);
+    const ys = base.map((p) => Number(p?.y)).filter(Number.isFinite);
+    if (xs.length < 4 || ys.length < 4) return;
+    const roi = { minX: Math.max(0, Math.min(...xs)), maxX: Math.min(1, Math.max(...xs)), minY: Math.max(0, Math.min(...ys)), maxY: Math.min(1, Math.max(...ys)) };
+
+    const video = previewRef.current;
+    const canvas = document.createElement('canvas');
+    const W = 180, H = 180;
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+
+    setAutoscoreBusy(true);
+    setDetectorStatus('assistita: acquisizione...');
+
+    const frames = [];
+    for (let k = 0; k < 8; k += 1) {
+      const sx = roi.minX * video.videoWidth;
+      const sy = roi.minY * video.videoHeight;
+      const sw = Math.max(10, (roi.maxX - roi.minX) * video.videoWidth);
+      const sh = Math.max(10, (roi.maxY - roi.minY) * video.videoHeight);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+      frames.push(ctx.getImageData(0, 0, W, H).data);
+      await new Promise((r) => setTimeout(r, 120));
+    }
+
+    let best = null;
+    for (let i = 1; i < frames.length; i += 1) {
+      const prev = frames[i - 1];
+      const cur = frames[i];
+      let changed = 0, sumX = 0, sumY = 0;
+      for (let y = 0; y < H; y += 2) {
+        for (let x = 0; x < W; x += 2) {
+          const idx = (y * W + x) * 4;
+          const g = (cur[idx] + cur[idx + 1] + cur[idx + 2]) / 3;
+          const pg = (prev[idx] + prev[idx + 1] + prev[idx + 2]) / 3;
+          const d = Math.abs(g - pg);
+          if (d > 24) { changed += 1; sumX += x; sumY += y; }
+        }
+      }
+      if (!best || changed > best.changed) {
+        best = { changed, cx: changed ? sumX / changed : W / 2, cy: changed ? sumY / changed : H / 2 };
+      }
+    }
+
+    if (!best || best.changed < 10) {
+      setDetectorStatus('assistita: nessun impatto');
+      setAutoscoreBusy(false);
+      return;
+    }
+
+    const nx = roi.minX + (best.cx / W) * (roi.maxX - roi.minX);
+    const ny = roi.minY + (best.cy / H) * (roi.maxY - roi.minY);
+    try {
+      const res = await fetchWithAuth(getApiUrl('/api/training/autoscore/score-point'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x: nx, y: ny })
+      });
+      if (res?.ok) {
+        const data = await res.json();
+        if (data?.code) {
+          applyPower33Shot(power33Context.sectionId, power33Context.activeTurnIndex, power33Context.dartsPerTurn, data.code);
+          setAutoscoreLast(data.code);
+          setDetectorStatus('assistita: ok');
+        }
+      }
+    } finally {
+      setAutoscoreBusy(false);
+    }
+  };
 
 
   if (loading) {
@@ -1570,8 +1653,15 @@ function TrainingSessionDetail() {
                     >
                       Miss
                     </button>
+                    <button type="button" className="px-2 py-1 text-xs rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50" disabled={autoscoreBusy || boardDisabled} onClick={runAssistedDetection}>Rileva ultimo tiro</button>
+                    <select className="text-xs border rounded px-1 py-1" value={detectorSensitivity} onChange={(e) => setDetectorSensitivity(e.target.value)}>
+                      <option value="low">Sensibilità bassa</option>
+                      <option value="medium">Sensibilità media</option>
+                      <option value="high">Sensibilità alta</option>
+                    </select>
                     {autoscoreBusy && <span className="text-xs text-gray-500">rilevamento...</span>}
                     {autoscoreEnabled && <span className="text-xs text-purple-700">detector: {detectorStatus}</span>}
+                    {autoscoreEnabled && <span className="text-xs text-gray-600">ratio:{detectorDebug.ratio.toFixed(3)} q:{detectorDebug.quiet} th:{detectorDebug.threshold.toFixed(3)}</span>}
                     {autoscoreLast && <span className="text-xs text-blue-700">ultimo: {autoscoreLast}</span>}
                   </div>
                   {autoscoreEnabled && (
