@@ -583,6 +583,8 @@ function TrainingSessionDetail() {
   const [autoscoreLast, setAutoscoreLast] = useState('');
   const [calibrationSavedAt, setCalibrationSavedAt] = useState('');
   const [calibrationPointsCount, setCalibrationPointsCount] = useState(0);
+  const [calibrationPoints, setCalibrationPoints] = useState([]);
+  const [detectorStatus, setDetectorStatus] = useState('idle');
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
 
@@ -715,6 +717,7 @@ function TrainingSessionDetail() {
         if (!res?.ok) return;
         const data = await res.json();
         const points = Array.isArray(data?.autoscoreCalibration?.points) ? data.autoscoreCalibration.points : [];
+        setCalibrationPoints(points);
         setCalibrationPointsCount(points.length);
         setCalibrationSavedAt(data?.autoscoreCalibration?.updatedAt || '');
       } catch {
@@ -724,149 +727,142 @@ function TrainingSessionDetail() {
     loadCalibrationFromProfile();
   }, []);
 
-  const updateEntryField = (sectionId, entryIndex, field, value) => {
-    setFormData((prev) => {
-      if (!prev) return prev;
-      const sections = prev.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const entries = section.entries.map((entry, idx) => (
-          idx === entryIndex ? { ...entry, [field]: value } : entry
-        ));
-        return { ...section, entries };
-      });
-      return { ...prev, sections };
-    });
-  };
 
-  const updateEntryMark = (sectionId, entryIndex, dartIndex, value) => {
-    setFormData((prev) => {
-      if (!prev) return prev;
-      const sections = prev.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const entries = section.entries.map((entry, idx) => {
-          if (idx !== entryIndex) return entry;
-          const marks = Array.isArray(entry.marks) ? [...entry.marks] : [];
-          marks[dartIndex] = value === '' ? '' : Number(value);
-          return { ...entry, marks };
-        });
-        return { ...section, entries };
-      });
-      return { ...prev, sections };
-    });
-  };
 
-  const applyPower33Shot = (sectionId, entryIndex, dartsPerTurn, code) => {
-    setFormData((prev) => {
-      if (!prev) return prev;
-      const sections = prev.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const entries = section.entries.map((entry, idx) => {
-          if (idx !== entryIndex) return entry;
-          const shots = Array.isArray(entry.shots) ? [...entry.shots] : [];
-          while (shots.length < dartsPerTurn) shots.push('');
-          const nextIndex = shots.findIndex((shot) => shot === '' || shot === null || shot === undefined);
-          if (nextIndex === -1) return { ...entry, shots };
-          shots[nextIndex] = code;
-          return { ...entry, shots };
-        });
-        return { ...section, entries };
-      });
-      return { ...prev, sections };
-    });
-  };
-
-  const handlePower33Restart = (sectionId, turns, dartsPerTurn, startScore) => {
-    if (!formData) return;
-    const updatedSections = formData.sections.map((section) => {
-      if (section.id !== sectionId) return section;
-      const state = computePower33State(section.entries, turns, dartsPerTurn, startScore, section.allowedSectors);
-      const run = {
-        completedAt: new Date().toISOString(),
-        totalScore: state.totalScore,
-        dartsUsed: state.shotsUsed,
-        entries: section.entries
-      };
-      const runs = Array.isArray(section.runs) ? [...section.runs, run] : [run];
-      const entries = buildPower33Entries([], turns, dartsPerTurn);
-      return { ...section, entries, runs };
-    });
-    const updated = { ...formData, sections: updatedSections };
-    setFormData(updated);
-    handleSave(undefined, updated);
-  };
-
-  const applyBinaryMark = (sectionId, entryIndex, dartsPerTarget, value) => {
-    setFormData((prev) => {
-      if (!prev) return prev;
-      const sections = prev.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const entries = section.entries.map((entry, idx) => {
-          if (idx !== entryIndex) return entry;
-          const marks = Array.isArray(entry.marks) ? [...entry.marks] : [];
-          while (marks.length < dartsPerTarget) marks.push('');
-          const nextIndex = marks.findIndex((mark) => mark === '' || mark === null || mark === undefined);
-          if (nextIndex === -1) {
-            return { ...entry, marks };
-          }
-          marks[nextIndex] = value;
-          return { ...entry, marks };
-        });
-        return { ...section, entries };
-      });
-      return { ...prev, sections };
-    });
-  };
-
-  const handleSave = async (nextStatus, overrideData) => {
-    if (!formData || !session) return;
-    setSaving(true);
-    setError('');
-    setMessage('');
-    const payloadStatus = nextStatus || status;
-    const payloadData = sanitizeFormData(overrideData || formData);
-    try {
-      const res = await fetchWithAuth(getApiUrl(`${API_ENDPOINTS.TRAINING_SESSIONS}/${session.id}`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: payloadStatus, data: payloadData })
-      });
-      if (!res?.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error || 'Errore salvataggio sessione.');
-      }
-      const updated = await res.json();
-      setSession(updated);
-      setStatus(updated.status || payloadStatus);
-      setFormData(updated.data || payloadData);
-      setMessage('Sessione salvata.');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
+  useEffect(() => {
+    if (!autoscoreEnabled) return;
+    if (!videoReady || !previewRef.current) return;
+    if (!power33Context || power33Context.boardDisabled) return;
+    if (!Array.isArray(calibrationPoints) || calibrationPoints.length < 4) {
+      setDetectorStatus('calibrazione mancante');
+      return;
     }
-  };
 
-  const sectionViews = useMemo(() => {
-    if (!routine || !formData) return [];
-    return (routine.sections || []).map((section) => {
-      const dataSection = formData.sections.find((s) => s.id === section.id);
-      if (section.type === 'clock' && section.clockMode === 'advance') {
-        const seeded = dataSection || { id: section.id };
-        const targets = Array.isArray(section.targets) ? section.targets : [];
-        const activeIndex = resolveActiveIndex(seeded, targets);
-        return {
-          ...section,
-          data: {
-            ...seeded,
-            activeIndex,
-            dartIndex: seeded.dartIndex ?? 1,
-            log: Array.isArray(seeded.log) ? seeded.log : []
-          }
-        };
+    const roi = (() => {
+      const base = calibrationPoints.slice(0, 4);
+      const xs = base.map((p) => Number(p?.x)).filter(Number.isFinite);
+      const ys = base.map((p) => Number(p?.y)).filter(Number.isFinite);
+      if (xs.length < 4 || ys.length < 4) return null;
+      const minX = Math.max(0, Math.min(...xs));
+      const maxX = Math.min(1, Math.max(...xs));
+      const minY = Math.max(0, Math.min(...ys));
+      const maxY = Math.min(1, Math.max(...ys));
+      return { minX, maxX, minY, maxY };
+    })();
+    if (!roi) {
+      setDetectorStatus('ROI non valida');
+      return;
+    }
+
+    const video = previewRef.current;
+    const canvas = document.createElement('canvas');
+    const W = 160;
+    const H = 160;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+
+    let last = null;
+    let quietFrames = 0;
+    let lastTrigger = 0;
+    let running = true;
+
+    const tick = async () => {
+      if (!running) return;
+      if (!video.videoWidth || !video.videoHeight) {
+        requestAnimationFrame(tick);
+        return;
       }
-      return { ...section, data: dataSection };
-    });
-  }, [routine, formData]);
+      try {
+        const sx = roi.minX * video.videoWidth;
+        const sy = roi.minY * video.videoHeight;
+        const sw = Math.max(10, (roi.maxX - roi.minX) * video.videoWidth);
+        const sh = Math.max(10, (roi.maxY - roi.minY) * video.videoHeight);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+        const frame = ctx.getImageData(0, 0, W, H).data;
+
+        if (last) {
+          let changed = 0;
+          let sumX = 0;
+          let sumY = 0;
+          for (let y = 0; y < H; y += 2) {
+            for (let x = 0; x < W; x += 2) {
+              const i = (y * W + x) * 4;
+              const g = (frame[i] + frame[i + 1] + frame[i + 2]) / 3;
+              const lg = last[i];
+              const d = Math.abs(g - lg);
+              if (d > 28) {
+                changed += 1;
+                sumX += x;
+                sumY += y;
+              }
+            }
+          }
+          const total = (W / 2) * (H / 2);
+          const ratio = changed / total;
+          if (ratio < 0.01) quietFrames += 1;
+          else quietFrames = 0;
+
+          const now = Date.now();
+          if (ratio > 0.06 && quietFrames >= 2 && (now - lastTrigger) > 1600 && changed > 20 && !autoscoreBusy) {
+            lastTrigger = now;
+            quietFrames = 0;
+            const cx = sumX / changed;
+            const cy = sumY / changed;
+            const nx = roi.minX + (cx / W) * (roi.maxX - roi.minX);
+            const ny = roi.minY + (cy / H) * (roi.maxY - roi.minY);
+
+            setAutoscoreBusy(true);
+            setDetectorStatus('hit rilevato');
+            try {
+              const res = await fetchWithAuth(getApiUrl('/api/training/autoscore/score-point'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ x: nx, y: ny })
+              });
+              if (res?.ok) {
+                const data = await res.json();
+                const code = data?.code;
+                if (code) {
+                  applyPower33Shot(power33Context.sectionId, power33Context.activeTurnIndex, power33Context.dartsPerTurn, code);
+                  setAutoscoreLast(code);
+                }
+              }
+            } catch {
+              setDetectorStatus('errore detector');
+            } finally {
+              setAutoscoreBusy(false);
+            }
+          } else {
+            setDetectorStatus(ratio > 0.02 ? 'movimento...' : 'in attesa');
+          }
+        } else {
+          setDetectorStatus('inizializzazione');
+        }
+
+        // store grayscale sampled
+        const next = new Uint8Array(frame.length / 4);
+        for (let i = 0, j = 0; i < frame.length; i += 4, j += 1) {
+          next[j * 4] = ((frame[i] + frame[i + 1] + frame[i + 2]) / 3) | 0;
+        }
+        // compat indexing above (i values) keep sparse array style
+        const sparse = new Uint8Array(frame.length);
+        for (let i = 0, j = 0; i < frame.length; i += 4, j += 1) sparse[i] = next[j * 4];
+        last = sparse;
+      } catch {
+        // ignore frame errors
+      }
+      setTimeout(() => requestAnimationFrame(tick), 180);
+    };
+
+    tick();
+    return () => {
+      running = false;
+      setDetectorStatus('idle');
+    };
+  }, [autoscoreEnabled, videoReady, calibrationPoints, power33Context, autoscoreBusy]);
+
 
   if (loading) {
     return <div className="text-center text-gray-600 py-10">Caricamento sessione...</div>;
@@ -1518,11 +1514,12 @@ function TrainingSessionDetail() {
                       Miss
                     </button>
                     {autoscoreBusy && <span className="text-xs text-gray-500">rilevamento...</span>}
+                    {autoscoreEnabled && <span className="text-xs text-purple-700">detector: {detectorStatus}</span>}
                     {autoscoreLast && <span className="text-xs text-blue-700">ultimo: {autoscoreLast}</span>}
                   </div>
                   {autoscoreEnabled && (
                     <div className="text-xs text-blue-700">
-                      Modalità autoscore: clicca sul bersaglio, il backend converte coordinate → colpo.
+                      Modalità autoscore: detector MVP attivo su video+calibrazione (fallback click sempre disponibile).
                     </div>
                   )}
                 </div>
