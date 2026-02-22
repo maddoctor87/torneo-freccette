@@ -730,8 +730,12 @@ export default function Profile({ user, setUser }) {
   };
 
 
-  const handleCalibrationVideoClick = (event) => {
+  const handleCalibrationVideoClick = async (event) => {
     if (!calibrationMode) return;
+    if (!previewStreamRef.current) {
+      await startPreview(true);
+      if (!previewStreamRef.current) return;
+    }
     const mapped = mapPointerToVisibleVideo(event);
     if (!mapped) return;
     const { x, y, box } = mapped;
