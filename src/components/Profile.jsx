@@ -393,6 +393,7 @@ export default function Profile({ user, setUser }) {
   const zoomAutosaveTimerRef = useRef(null);
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState([]);
+  const [calibrationStepIndex, setCalibrationStepIndex] = useState(0);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -678,17 +679,32 @@ export default function Profile({ user, setUser }) {
     if (!rect?.width || !rect?.height) return;
     const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    setCalibrationPoints((prev) => [...prev, { x, y }].slice(0, 8));
+
+    const step = CALIBRATION_WIZARD_STEPS[calibrationStepIndex] || CALIBRATION_WIZARD_STEPS[CALIBRATION_WIZARD_STEPS.length - 1];
+    const nextPoints = (() => {
+      const current = [...calibrationPoints];
+      if (current.length > calibrationStepIndex) current[calibrationStepIndex] = { x, y, stepId: step.id };
+      else current.push({ x, y, stepId: step.id });
+      return current.slice(0, CALIBRATION_WIZARD_STEPS.length);
+    })();
+
+    setCalibrationPoints(nextPoints);
     setDevicePrefs((prev) => ({
       ...prev,
       autoscoreCalibration: {
         ...(prev.autoscoreCalibration || {}),
-        points: [...(Array.isArray(prev?.autoscoreCalibration?.points) ? prev.autoscoreCalibration.points : []), { x, y }].slice(0, 8),
+        points: nextPoints,
         updatedAt: new Date().toISOString(),
-        source: 'profile-video-click'
+        source: 'profile-calibration-wizard'
       }
     }));
+
+    setCalibrationStepIndex((idx) => Math.min(idx + 1, CALIBRATION_WIZARD_STEPS.length - 1));
   };
+
+  const requiredCalibrationPoints = CALIBRATION_WIZARD_STEPS.filter((s) => s.required).length;
+  const completedRequiredPoints = Math.min(calibrationPoints.length, requiredCalibrationPoints);
+  const currentStep = CALIBRATION_WIZARD_STEPS[calibrationStepIndex];
 
   if (!user) return null;
 
@@ -944,23 +960,64 @@ export default function Profile({ user, setUser }) {
                   <button
                     type="button"
                     className={`px-3 py-1 text-xs rounded ${calibrationMode ? 'bg-blue-600 text-white' : 'bg-gray-200 hover:bg-gray-300 text-gray-800'}`}
-                    onClick={() => setCalibrationMode((v) => !v)}
+                    onClick={() => {
+                      const next = !calibrationMode;
+                      setCalibrationMode(next);
+                      if (next) setCalibrationStepIndex(Math.min(calibrationPoints.length, CALIBRATION_WIZARD_STEPS.length - 1));
+                    }}
                   >
-                    Calibrazione camera {calibrationMode ? 'ON' : 'OFF'}
+                    Wizard calibrazione {calibrationMode ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    className="px-3 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 text-gray-800 disabled:opacity-50"
+                    disabled={calibrationPoints.length === 0}
+                    onClick={() => {
+                      const next = calibrationPoints.slice(0, -1);
+                      setCalibrationPoints(next);
+                      setCalibrationStepIndex(Math.max(0, next.length));
+                      setDevicePrefs((prev) => ({
+                        ...prev,
+                        autoscoreCalibration: next.length
+                          ? { ...(prev.autoscoreCalibration || {}), points: next, updatedAt: new Date().toISOString(), source: 'profile-calibration-wizard' }
+                          : null
+                      }));
+                    }}
+                  >
+                    Annulla ultimo punto
                   </button>
                   <button
                     type="button"
                     className="px-3 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 text-gray-800"
                     onClick={() => {
                       setCalibrationPoints([]);
+                      setCalibrationStepIndex(0);
                       setDevicePrefs((prev) => ({ ...prev, autoscoreCalibration: null }));
                     }}
                   >
                     Reset calibrazione
                   </button>
                 </div>
+                <div className="text-xs text-gray-600 mt-2">
+                  Punti richiesti: <strong>{completedRequiredPoints}/{requiredCalibrationPoints}</strong> • Totali: <strong>{calibrationPoints.length}</strong>
+                </div>
+                {calibrationMode && currentStep && (
+                  <div className="mt-2 text-xs rounded border border-blue-200 bg-blue-50 p-2 text-blue-800">
+                    <div className="font-semibold">{currentStep.label}</div>
+                    <div>{currentStep.hint}</div>
+                    <div className="mt-1 text-blue-700">Clicca sul video nel punto indicato.</div>
+                  </div>
+                )}
+                <ul className="mt-2 text-xs text-gray-500 list-disc pl-4 space-y-1">
+                  {CALIBRATION_WIZARD_STEPS.map((step, idx) => (
+                    <li key={step.id} className={idx < calibrationPoints.length ? 'text-green-700' : ''}>
+                      {idx < calibrationPoints.length ? '✅ ' : '⬜ '}
+                      {step.label}
+                    </li>
+                  ))}
+                </ul>
                 <div className="text-xs text-gray-500 mt-1">
-                  Punti calibrazione profilo: <strong>{calibrationPoints.length}</strong> (salva dispositivi per rendere persistente)
+                  Salva dispositivi per rendere persistente la calibrazione.
                 </div>
               </div>
             </form>
