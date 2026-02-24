@@ -534,6 +534,15 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
               style={{ background: BOARD_CONIC }}
             >
+              <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" aria-hidden="true">
+                {Array.from({ length: 20 }).map((_, i) => {
+                  const a = ((-99 + i * BOARD_SEG_DEG) * Math.PI) / 180;
+                  const x2 = 50 + Math.cos(a) * 50;
+                  const y2 = 50 + Math.sin(a) * 50;
+                  return <line key={`spoke-${i}`} x1="50" y1="50" x2={x2} y2={y2} stroke="#111827" strokeWidth="0.35" />;
+                })}
+              </svg>
+
               <div className="absolute inset-[8%] rounded-full border-4 border-red-600" />
               <div className="absolute inset-[23%] rounded-full border-2 border-gray-700" />
               <div className="absolute inset-[35%] rounded-full border-4 border-red-600" />
