@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const BOARD_IMAGE_URL = `${import.meta.env.BASE_URL}dartboard-virtual.jpg`;
 
 const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   const clean = (note || '').trim().toUpperCase();
@@ -586,11 +587,11 @@ function AdminDashboard({ user }) {
           </div>
           <div>
             <div
-              className="relative w-full max-w-sm aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-center bg-cover"
+              className="relative w-full max-w-sm aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-gray-200"
               onClick={handleBoardClick}
               title="Click per impostare atteso"
-              style={{ backgroundImage: "url('/dartboard-virtual.jpg')" }}
             >
+              <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
               {labDetection?.found && (
                 <div
                   className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
