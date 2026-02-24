@@ -61,6 +61,7 @@ function AdminDashboard({ user }) {
   const [labAutoSave, setLabAutoSave] = useState(true);
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
   const [labLastFrame, setLabLastFrame] = useState('');
+  const [labTurnShots, setLabTurnShots] = useState([]);
   const labVideoRef = useRef(null);
 
   useEffect(() => {
@@ -291,6 +292,15 @@ function AdminDashboard({ user }) {
     return data;
   };
 
+  const resetLabTurn = () => {
+    setLabTurnShots([]);
+    setLabDetection(null);
+    setLabExpected('');
+    setLabNote('');
+    setLabBorderline(false);
+    setLabCorrectionMode(false);
+  };
+
   const handleLabDetect = async () => {
     setLabBusy(true);
     setLabError('');
@@ -322,11 +332,23 @@ function AdminDashboard({ user }) {
         ...detectData,
         predictedCode,
       });
+
+      let nextCount = 0;
+      setLabTurnShots((prev) => {
+        const next = [...prev, predictedCode].slice(0, 3);
+        nextCount = next.length;
+        return next;
+      });
+
       if (labAutoSave) {
         await handleLabSaveFrame(imageBase64, predictedCode, Number(detectData.confidence || 0));
-        setLabInfo(`Detection ${predictedCode} salvata.`);
+      }
+
+      if (nextCount >= 3) {
+        setLabInfo(`3° dardo: ${predictedCode}. Turno completato, reset automatico.`);
+        setTimeout(() => resetLabTurn(), 600);
       } else {
-        setLabInfo(`Detection ${predictedCode} pronta.`);
+        setLabInfo(`Dardo ${nextCount}/3: ${predictedCode}`);
       }
     } catch (err) {
       setLabError(err.message || 'Errore laboratorio YOLO');
@@ -531,9 +553,11 @@ function AdminDashboard({ user }) {
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
           <button onClick={handleLabDetect} disabled={labBusy} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
+          <button onClick={resetLabTurn} className="bg-gray-700 hover:bg-gray-800 text-white px-3 py-2 rounded">Reset turno</button>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
+        <div className="mb-3 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>}</div>
         {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
         {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
         <div className="grid md:grid-cols-2 gap-4">
