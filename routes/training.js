@@ -869,6 +869,34 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     return res.status(400).json({ error: 'imageBase64 mancante.' });
   }
 
+  let detectImageBase64 = imageBase64;
+  let arucoMeta = { used: false, markerCount: 0 };
+
+  // 0) Prova warp ArUco (se disponibile), fallback trasparente su frame raw
+  const arucoUrl = process.env.ARUCO_INFERENCE_URL || 'http://100.122.195.67:8766/warp';
+  try {
+    const arucoCtrl = new AbortController();
+    const arucoTimeout = setTimeout(() => arucoCtrl.abort(), 2500);
+    const arucoRes = await fetch(arucoUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64 }),
+      signal: arucoCtrl.signal,
+    });
+    clearTimeout(arucoTimeout);
+    const arucoJson = await arucoRes.json().catch(() => ({}));
+    if (arucoRes.ok && arucoJson?.found && arucoJson?.previewBase64) {
+      detectImageBase64 = arucoJson.previewBase64.startsWith('data:')
+        ? arucoJson.previewBase64
+        : `data:image/jpeg;base64,${arucoJson.previewBase64}`;
+      arucoMeta = { used: true, markerCount: Number(arucoJson?.markerCount || 0) };
+    } else if (arucoRes.ok) {
+      arucoMeta = { used: false, markerCount: Number(arucoJson?.markerCount || 0) };
+    }
+  } catch {
+    // fallback raw frame
+  }
+
   // 1) Prima prova modello locale pose (madmachine)
   const poseUrl = process.env.POSE_INFERENCE_URL || 'http://100.122.195.67:8765/infer';
   try {
@@ -877,7 +905,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     const poseRes = await fetch(poseUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64 }),
+      body: JSON.stringify({ imageBase64: detectImageBase64 }),
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -889,7 +917,8 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
         y: Math.max(0, Math.min(1, Number(poseJson.y))),
         confidence: Number(poseJson?.confidence || 0),
         cls: 'dart_pose',
-        provider: poseJson?.provider || 'local-pose-onnx'
+        provider: poseJson?.provider || 'local-pose-onnx',
+        aruco: arucoMeta
       });
     }
   } catch {
@@ -904,7 +933,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     return res.status(500).json({ error: 'ROBOFLOW_API_KEY non configurata e pose locale non disponibile.' });
   }
 
-  const raw = imageBase64.includes(',') ? imageBase64.split(',', 2)[1] : imageBase64;
+  const raw = detectImageBase64.includes(',') ? detectImageBase64.split(',', 2)[1] : detectImageBase64;
 
   try {
     const rfUrl = `https://detect.roboflow.com/${model}/${version}?api_key=${apiKey}&format=json`;
@@ -921,13 +950,13 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     const preds = Array.isArray(rfJson?.predictions) ? rfJson.predictions : [];
     const tip = preds.find((p) => ['dart_tip', 'arrow_tip', 'dart'].includes(String(p?.class || '').toLowerCase()));
     if (!tip) {
-      return res.json({ found: false, predictions: preds.slice(0, 10) });
+      return res.json({ found: false, predictions: preds.slice(0, 10), aruco: arucoMeta });
     }
 
     const imgW = Number(rfJson?.image?.width || 0);
     const imgH = Number(rfJson?.image?.height || 0);
     if (!imgW || !imgH) {
-      return res.json({ found: false, error: 'Dimensioni immagine non disponibili', predictions: preds.slice(0, 10) });
+      return res.json({ found: false, error: 'Dimensioni immagine non disponibili', predictions: preds.slice(0, 10), aruco: arucoMeta });
     }
 
     const x = Math.max(0, Math.min(1, Number(tip.x) / imgW));
@@ -941,6 +970,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
       cls: tip.class,
       provider: 'roboflow',
       predictions: preds.slice(0, 10),
+      aruco: arucoMeta,
     });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Errore detector YOLO.' });

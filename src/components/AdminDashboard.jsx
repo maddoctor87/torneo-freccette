@@ -430,11 +430,12 @@ function AdminDashboard({ user }) {
         return next;
       });
 
+      const arucoTag = detectData?.aruco?.used ? ` • ArUco ${detectData?.aruco?.markerCount || 0}` : '';
       if (nextCount >= 3) {
         setLabPendingTurnReset(true);
-        setLabInfo(`3° dardo: ${predictedCode}. Conferma o correggi, poi reset turno.`);
+        setLabInfo(`3° dardo: ${predictedCode}${arucoTag}. Conferma o correggi, poi reset turno.`);
       } else {
-        setLabInfo(`Dardo ${nextCount}/3: ${predictedCode}`);
+        setLabInfo(`Dardo ${nextCount}/3: ${predictedCode}${arucoTag}`);
       }
     } catch (err) {
       setLabError(err.message || 'Errore laboratorio YOLO');
