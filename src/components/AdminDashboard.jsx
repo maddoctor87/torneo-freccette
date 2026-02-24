@@ -74,7 +74,7 @@ function AdminDashboard({ user }) {
   const [labBusy, setLabBusy] = useState(false);
   const [labDetection, setLabDetection] = useState(null);
   const [labVideoReady, setLabVideoReady] = useState(false);
-  const [labAutoSave, setLabAutoSave] = useState(true);
+  // autosave removed: manual labeling only
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
   const [labLastFrame, setLabLastFrame] = useState('');
   const [labTurnShots, setLabTurnShots] = useState([]);
@@ -306,14 +306,14 @@ function AdminDashboard({ user }) {
     return canvas.toDataURL('image/jpeg', 0.9);
   };
 
-  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null) => {
+  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null, expectedOverride = null) => {
     const note = [noteOverride ?? labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
     const res = await fetchWithAuth(`${API_BASE}/training/autoscore/capture-frame`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         imageBase64,
-        expectedCode: labExpected.trim() || null,
+        expectedCode: expectedOverride ?? (labExpected.trim() || null),
         predictedCode,
         confidence,
         note: note || null
@@ -354,12 +354,7 @@ function AdminDashboard({ user }) {
       if (!detectRes.ok) throw new Error(detectData?.error || 'Errore detect');
       if (!detectData?.found) {
         setLabDetection(null);
-        if (labAutoSave) {
-          await handleLabSaveFrame(imageBase64, null, 0);
-          setLabInfo('Nessuna detection, frame salvato per retrain.');
-        } else {
-          setLabInfo('Nessuna detection.');
-        }
+        setLabInfo('Nessuna detection.');
         return;
       }
       const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y));
@@ -374,10 +369,6 @@ function AdminDashboard({ user }) {
         nextCount = next.length;
         return next;
       });
-
-      if (labAutoSave) {
-        await handleLabSaveFrame(imageBase64, predictedCode, Number(detectData.confidence || 0));
-      }
 
       if (nextCount >= 3) {
         setLabPendingTurnReset(true);
@@ -428,12 +419,30 @@ function AdminDashboard({ user }) {
     setLabBusy(true);
     setLabError('');
     try {
-      await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0), generatedNote);
+      await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0), generatedNote, expected);
       setLabInfo(labPendingTurnReset ? 'Correzione salvata. Turno resettato.' : 'Correzione salvata.');
       setLabCorrectionMode(false);
       if (labPendingTurnReset) resetLabTurn();
     } catch (err) {
       setLabError(err.message || 'Errore salvataggio correzione');
+    } finally {
+      setLabBusy(false);
+    }
+  };
+
+  const handleLabSaveCorrect = async () => {
+    if (!labLastFrame || !labDetection?.predictedCode) return setLabError('Fai prima Rileva YOLO.');
+    const predicted = (labDetection.predictedCode || '').toUpperCase();
+    const note = `pred ${predicted} atteso ${predicted} - rilevamento corretto`;
+    setLabBusy(true);
+    setLabError('');
+    try {
+      await handleLabSaveFrame(labLastFrame, labDetection.predictedCode, Number(labDetection?.confidence || 0), note, predicted);
+      setLabExpected(predicted);
+      setLabInfo(labPendingTurnReset ? 'Rilevamento corretto salvato. Turno resettato.' : 'Rilevamento corretto salvato.');
+      if (labPendingTurnReset) resetLabTurn();
+    } catch (err) {
+      setLabError(err.message || 'Errore salvataggio rilevamento corretto');
     } finally {
       setLabBusy(false);
     }
@@ -611,12 +620,12 @@ function AdminDashboard({ user }) {
         <div className="flex flex-wrap gap-2 mb-3">
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
           <button onClick={handleLabDetect} disabled={labBusy || labPendingTurnReset} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <button onClick={handleLabSaveCorrect} disabled={!labDetection?.found || labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento corretto</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
           {labPendingTurnReset && (
             <button onClick={resetLabTurn} className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded">Conferma e reset turno</button>
           )}
           {!labPendingTurnReset && <button onClick={resetLabTurn} className="bg-gray-700 hover:bg-gray-800 text-white px-3 py-2 rounded">Reset turno</button>}
-          <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
         <div className="mb-1 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
