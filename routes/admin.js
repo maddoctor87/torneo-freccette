@@ -404,14 +404,25 @@ router.put('/admin/seg-review/item/:split/:id', authenticateToken, (req, res) =>
   }
 });
 
-router.get('/admin/seg-review/image/:split/:id', authenticateToken, (req, res) => {
+router.get('/admin/seg-review/image/:split/:id', authenticateToken, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
   const { split, id } = req.params;
   if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
   const imgPath = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}.jpg`);
   if (!imgPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
-  if (!fs.existsSync(imgPath)) return res.status(404).json({ error: 'Immagine non trovata' });
-  res.sendFile(imgPath);
+  if (fs.existsSync(imgPath)) return res.sendFile(imgPath);
+
+  try {
+    const remoteBase = process.env.SEG_REVIEW_REMOTE_BASE_URL || 'http://100.122.195.67:8777';
+    const remoteUrl = `${remoteBase.replace(/\/$/, '')}/${split}/images/${encodeURIComponent(id)}.jpg`;
+    const r = await fetch(remoteUrl);
+    if (!r.ok) return res.status(404).json({ error: 'Immagine non trovata' });
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+    return res.send(buf);
+  } catch {
+    return res.status(500).json({ error: 'Errore fetch immagine remota' });
+  }
 });
 
 export default router;

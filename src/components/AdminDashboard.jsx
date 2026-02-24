@@ -661,7 +661,7 @@ function AdminDashboard({ user }) {
         if (itemRes.ok) {
           setSegLabelText(itemData.labelText || '');
           setSegHasImage(!!itemData.hasImage);
-          setSegImageUrl(itemData.hasImage ? `${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(items[0])}` : (itemData.remoteImageUrl || ''));
+          setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(items[0])}`);
         }
       }
     } catch (e) {
@@ -680,7 +680,7 @@ function AdminDashboard({ user }) {
       if (!res.ok) throw new Error(data.error || 'Errore caricamento item');
       setSegLabelText(data.labelText || '');
       setSegHasImage(!!data.hasImage);
-      setSegImageUrl(data.hasImage ? `${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(id)}` : (data.remoteImageUrl || ''));
+      setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(id)}`);
     } catch (e) {
       setLabError(e.message || 'Errore segmentation item');
     }
