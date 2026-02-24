@@ -111,6 +111,12 @@ function AdminDashboard({ user }) {
   const [reviewIndex, setReviewIndex] = useState(0);
   const [reviewEditExpected, setReviewEditExpected] = useState('');
   const [reviewEditNote, setReviewEditNote] = useState('');
+
+  const [segSplit, setSegSplit] = useState('train');
+  const [segItems, setSegItems] = useState([]);
+  const [segIndex, setSegIndex] = useState(0);
+  const [segLabelText, setSegLabelText] = useState('');
+  const [segHasImage, setSegHasImage] = useState(false);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -640,6 +646,60 @@ function AdminDashboard({ user }) {
     }
   };
 
+  const loadSegList = async () => {
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/list?split=${encodeURIComponent(segSplit)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore caricamento segmentation list');
+      const items = Array.isArray(data.items) ? data.items : [];
+      setSegItems(items);
+      setSegIndex(0);
+      if (items[0]) {
+        const itemRes = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(items[0])}`);
+        const itemData = await itemRes.json();
+        if (itemRes.ok) {
+          setSegLabelText(itemData.labelText || '');
+          setSegHasImage(!!itemData.hasImage);
+        }
+      }
+    } catch (e) {
+      setLabError(e.message || 'Errore segmentation review');
+    }
+  };
+
+  const loadSegItemAt = async (idx) => {
+    const n = Math.max(0, Math.min(segItems.length - 1, idx));
+    setSegIndex(n);
+    const id = segItems[n];
+    if (!id) return;
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore caricamento item');
+      setSegLabelText(data.labelText || '');
+      setSegHasImage(!!data.hasImage);
+    } catch (e) {
+      setLabError(e.message || 'Errore segmentation item');
+    }
+  };
+
+  const saveSegItem = async () => {
+    const id = segItems[segIndex];
+    if (!id) return;
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ labelText: segLabelText })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore salvataggio label');
+      setLabInfo('Label segmentation salvata');
+    } catch (e) {
+      setLabError(e.message || 'Errore salvataggio segmentation');
+    }
+  };
+
   return (
     <div className="container mx-auto px-4 py-6">
       <h1 className="text-3xl font-bold mb-4">Dashboard Admin</h1>
@@ -984,6 +1044,40 @@ function AdminDashboard({ user }) {
                 <button onClick={() => selectReview(reviewIndex + 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Next</button>
                 <button onClick={saveReviewItem} className="px-3 py-2 rounded bg-emerald-600 text-white">Salva</button>
               </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 mb-8 border border-gray-300 rounded p-4 bg-lime-50">
+        <h2 className="text-xl font-semibold mb-2">Segmentation Review (in app)</h2>
+        <div className="flex items-center gap-2 mb-3 text-sm">
+          <select value={segSplit} onChange={(e) => setSegSplit(e.target.value)} className="border rounded px-2 py-1">
+            <option value="train">train</option>
+            <option value="valid">valid</option>
+            <option value="test">test</option>
+          </select>
+          <button onClick={loadSegList} className="bg-lime-700 hover:bg-lime-800 text-white px-3 py-2 rounded">Carica split</button>
+          <span>Item: <b>{segItems.length}</b></span>
+        </div>
+        {segItems.length > 0 && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              {segHasImage ? (
+                <img src={`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(segItems[segIndex])}`} alt="seg item" className="w-full rounded border" />
+              ) : (
+                <div className="p-4 text-sm text-gray-600 border rounded bg-white">Immagine non disponibile localmente per questo item.</div>
+              )}
+              <div className="mt-2 text-xs text-gray-700">File: <b>{segItems[segIndex]}</b></div>
+              <div className="mt-2 flex gap-2">
+                <button onClick={() => loadSegItemAt(segIndex - 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Prev</button>
+                <button onClick={() => loadSegItemAt(segIndex + 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Next</button>
+                <button onClick={saveSegItem} className="px-3 py-2 rounded bg-emerald-600 text-white">Salva label</button>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs text-gray-600 mb-1">Modifica direttamente il file label YOLO polygon.</p>
+              <textarea value={segLabelText} onChange={(e) => setSegLabelText(e.target.value)} className="w-full min-h-[360px] border rounded p-2 font-mono text-xs" />
             </div>
           </div>
         )}

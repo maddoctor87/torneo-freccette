@@ -348,4 +348,67 @@ router.put('/admin/autoscore/review-item/:date/:id', authenticateToken, (req, re
   }
 });
 
+// Segmentation dataset review
+const SEG_REVIEW_DIR = process.env.SEG_REVIEW_DIR || path.resolve(process.cwd(), 'segmentation-review/board-seg-v1-clean/data');
+const VALID_SPLITS = new Set(['train', 'valid', 'test']);
+
+router.get('/admin/seg-review/list', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const split = String(req.query.split || 'train');
+  if (!VALID_SPLITS.has(split)) return res.status(400).json({ error: 'Split non valido' });
+  const lblDir = path.join(SEG_REVIEW_DIR, split, 'labels');
+  try {
+    if (!fs.existsSync(lblDir)) return res.json({ split, items: [] });
+    const items = fs.readdirSync(lblDir)
+      .filter((f) => f.endsWith('.txt'))
+      .sort()
+      .map((f) => f.replace(/\.txt$/, ''));
+    res.json({ split, items });
+  } catch {
+    res.status(500).json({ error: 'Errore lettura segmentation review list' });
+  }
+});
+
+router.get('/admin/seg-review/item/:split/:id', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const { split, id } = req.params;
+  if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
+  const lblPath = path.resolve(SEG_REVIEW_DIR, split, 'labels', `${id}.txt`);
+  const imgPath = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}.jpg`);
+  if (!lblPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
+  if (!fs.existsSync(lblPath)) return res.status(404).json({ error: 'Label non trovata' });
+  try {
+    const labelText = fs.readFileSync(lblPath, 'utf8');
+    res.json({ split, id, labelText, hasImage: fs.existsSync(imgPath) });
+  } catch {
+    res.status(500).json({ error: 'Errore lettura item' });
+  }
+});
+
+router.put('/admin/seg-review/item/:split/:id', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const { split, id } = req.params;
+  if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
+  const lblPath = path.resolve(SEG_REVIEW_DIR, split, 'labels', `${id}.txt`);
+  if (!lblPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
+  if (!fs.existsSync(lblPath)) return res.status(404).json({ error: 'Label non trovata' });
+  const text = String(req.body?.labelText || '');
+  try {
+    fs.writeFileSync(lblPath, text.endsWith('\n') ? text : `${text}\n`);
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Errore salvataggio label' });
+  }
+});
+
+router.get('/admin/seg-review/image/:split/:id', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const { split, id } = req.params;
+  if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
+  const imgPath = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}.jpg`);
+  if (!imgPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
+  if (!fs.existsSync(imgPath)) return res.status(404).json({ error: 'Immagine non trovata' });
+  res.sendFile(imgPath);
+});
+
 export default router;
