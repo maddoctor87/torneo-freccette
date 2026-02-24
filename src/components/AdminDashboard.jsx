@@ -669,6 +669,14 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+              <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r={labRings.rDoubleOuter * 50} fill="none" stroke="#22c55e" strokeWidth="0.5" />
+                <circle cx="50" cy="50" r={labRings.rDoubleInner * 50} fill="none" stroke="#22c55e" strokeWidth="0.5" />
+                <circle cx="50" cy="50" r={labRings.rTripleOuter * 50} fill="none" stroke="#e879f9" strokeWidth="0.5" />
+                <circle cx="50" cy="50" r={labRings.rTripleInner * 50} fill="none" stroke="#e879f9" strokeWidth="0.5" />
+                <circle cx="50" cy="50" r={labRings.rSBull * 50} fill="none" stroke="#38bdf8" strokeWidth="0.7" />
+                <circle cx="50" cy="50" r={labRings.rDBull * 50} fill="none" stroke="#0ea5e9" strokeWidth="0.9" />
+              </svg>
               {labHover && (
                 <>
                   <div
