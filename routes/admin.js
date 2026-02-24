@@ -283,4 +283,69 @@ router.post('/admin/rating-seasons/reset-ratings', authenticateToken, (req, res)
   });
 });
 
+// Review UI helpers (autoscore captures)
+router.get('/admin/autoscore/review-list', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const date = String(req.query.date || new Date().toISOString().slice(0, 10));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Data non valida' });
+  const baseDir = path.resolve(process.cwd(), 'autoscore-captures', date);
+  try {
+    if (!fs.existsSync(baseDir)) return res.json({ date, items: [] });
+    const items = fs.readdirSync(baseDir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .map((f) => {
+        const id = f.replace(/\.json$/, '');
+        let meta = {};
+        try { meta = JSON.parse(fs.readFileSync(path.join(baseDir, f), 'utf8')); } catch { meta = {}; }
+        return {
+          id,
+          expectedCode: meta.expectedCode || null,
+          predictedCode: meta.predictedCode || null,
+          confidence: meta.confidence ?? null,
+          note: meta.note || null,
+          dartsInFrame: meta.dartsInFrame ?? null,
+          createdAt: meta.createdAt || null,
+        };
+      });
+    return res.json({ date, items });
+  } catch {
+    return res.status(500).json({ error: 'Errore lettura review list.' });
+  }
+});
+
+router.get('/admin/autoscore/review-image/:date/:id', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const { date, id } = req.params;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^[a-zA-Z0-9\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
+  const imgPath = path.resolve(process.cwd(), 'autoscore-captures', date, `${id}.jpg`);
+  if (!imgPath.startsWith(path.resolve(process.cwd(), 'autoscore-captures'))) return res.status(400).json({ error: 'Path non valido' });
+  if (!fs.existsSync(imgPath)) return res.status(404).json({ error: 'Immagine non trovata' });
+  res.sendFile(imgPath);
+});
+
+router.put('/admin/autoscore/review-item/:date/:id', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
+  const { date, id } = req.params;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^[a-zA-Z0-9\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
+  const jsonPath = path.resolve(process.cwd(), 'autoscore-captures', date, `${id}.json`);
+  if (!jsonPath.startsWith(path.resolve(process.cwd(), 'autoscore-captures'))) return res.status(400).json({ error: 'Path non valido' });
+  if (!fs.existsSync(jsonPath)) return res.status(404).json({ error: 'Item non trovato' });
+  try {
+    const current = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    const next = {
+      ...current,
+      expectedCode: req.body.expectedCode ?? current.expectedCode ?? null,
+      note: req.body.note ?? current.note ?? null,
+      dartsInFrame: Number.isFinite(Number(req.body.dartsInFrame)) ? Number(req.body.dartsInFrame) : current.dartsInFrame ?? null,
+      reviewedAt: new Date().toISOString(),
+      reviewedBy: req.user.id,
+    };
+    fs.writeFileSync(jsonPath, JSON.stringify(next, null, 2));
+    return res.json({ ok: true, item: next });
+  } catch {
+    return res.status(500).json({ error: 'Errore aggiornamento review item.' });
+  }
+});
+
 export default router;

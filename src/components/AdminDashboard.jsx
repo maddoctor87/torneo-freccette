@@ -106,6 +106,11 @@ function AdminDashboard({ user }) {
   const [labHover, setLabHover] = useState(null);
   const [labStats, setLabStats] = useState({ validFrames: 0, totalFrames: 0 });
   const [labShowCalibration, setLabShowCalibration] = useState(false);
+  const [reviewDate, setReviewDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reviewItems, setReviewItems] = useState([]);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [reviewEditExpected, setReviewEditExpected] = useState('');
+  const [reviewEditNote, setReviewEditNote] = useState('');
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -589,6 +594,52 @@ function AdminDashboard({ user }) {
     }
   };
 
+  const loadReviewItems = async () => {
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/autoscore/review-list?date=${encodeURIComponent(reviewDate)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore caricamento review');
+      const items = Array.isArray(data.items) ? data.items : [];
+      setReviewItems(items);
+      setReviewIndex(0);
+      if (items[0]) {
+        setReviewEditExpected((items[0].expectedCode || '').toUpperCase());
+        setReviewEditNote(items[0].note || '');
+      }
+    } catch (e) {
+      setLabError(e.message || 'Errore review');
+    }
+  };
+
+  const currentReview = reviewItems[reviewIndex] || null;
+
+  const selectReview = (idx) => {
+    const n = Math.max(0, Math.min(reviewItems.length - 1, idx));
+    setReviewIndex(n);
+    const item = reviewItems[n];
+    if (item) {
+      setReviewEditExpected((item.expectedCode || '').toUpperCase());
+      setReviewEditNote(item.note || '');
+    }
+  };
+
+  const saveReviewItem = async () => {
+    if (!currentReview) return;
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/autoscore/review-item/${reviewDate}/${currentReview.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedCode: reviewEditExpected.trim().toUpperCase(), note: reviewEditNote })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore salvataggio review');
+      setLabInfo('Review salvata');
+      await loadReviewItems();
+    } catch (e) {
+      setLabError(e.message || 'Errore salvataggio review');
+    }
+  };
+
   return (
     <div className="container mx-auto px-4 py-6">
       <h1 className="text-3xl font-bold mb-4">Dashboard Admin</h1>
@@ -909,6 +960,33 @@ function AdminDashboard({ user }) {
             )}
           </div>
         </div>
+      </div>
+
+      <div className="mt-6 mb-8 border border-gray-300 rounded p-4 bg-amber-50">
+        <h2 className="text-xl font-semibold mb-2">Review Dataset (Admin)</h2>
+        <div className="flex gap-2 items-center mb-3">
+          <input type="date" value={reviewDate} onChange={(e) => setReviewDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+          <button onClick={loadReviewItems} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded text-sm">Carica</button>
+          <span className="text-sm text-gray-700">Item: <b>{reviewItems.length}</b></span>
+        </div>
+        {currentReview && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <img src={`${API_BASE}/admin/autoscore/review-image/${reviewDate}/${currentReview.id}`} alt="review" className="w-full rounded border" />
+            </div>
+            <div className="space-y-2 text-sm">
+              <div>ID: <b>{currentReview.id}</b></div>
+              <div>Predetto: <b>{currentReview.predictedCode || '-'}</b> • Conf: <b>{currentReview.confidence ? Number(currentReview.confidence).toFixed(3) : '-'}</b></div>
+              <input value={reviewEditExpected} onChange={(e) => setReviewEditExpected(e.target.value.toUpperCase())} placeholder="Expected es. S20I" className="border rounded px-2 py-1 w-full" />
+              <input value={reviewEditNote} onChange={(e) => setReviewEditNote(e.target.value)} placeholder="Nota" className="border rounded px-2 py-1 w-full" />
+              <div className="flex gap-2">
+                <button onClick={() => selectReview(reviewIndex - 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Prev</button>
+                <button onClick={() => selectReview(reviewIndex + 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Next</button>
+                <button onClick={saveReviewItem} className="px-3 py-2 rounded bg-emerald-600 text-white">Salva</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 mb-8 border border-gray-300 rounded p-4 bg-gray-50">
