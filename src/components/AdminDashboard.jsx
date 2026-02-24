@@ -643,12 +643,18 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-              {labDetection?.found && (
-                <div
-                  className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
-                  style={{ left: `${labDetection.x * 100}%`, top: `${labDetection.y * 100}%` }}
-                />
-              )}
+              {labDetection?.found && (() => {
+                const livePoint = applyCalibratedPoint(
+                  Number(labDetection.rawX ?? labDetection.x),
+                  Number(labDetection.rawY ?? labDetection.y)
+                );
+                return (
+                  <div
+                    className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
+                    style={{ left: `${livePoint.x * 100}%`, top: `${livePoint.y * 100}%` }}
+                  />
+                );
+              })()}
             </div>
             {labCorrectionMode && (
               <div className="mt-3 space-y-2 text-sm">
