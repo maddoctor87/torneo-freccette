@@ -543,9 +543,9 @@ function AdminDashboard({ user }) {
                 })}
               </svg>
 
-              <div className="absolute inset-[8%] rounded-full border-4 border-red-600" />
+              <div className="absolute inset-[8%] rounded-full border-[6px] border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
               <div className="absolute inset-[23%] rounded-full border-2 border-gray-700" />
-              <div className="absolute inset-[35%] rounded-full border-4 border-red-600" />
+              <div className="absolute inset-[35%] rounded-full border-[6px] border-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,0.8)]" />
               <div className="absolute inset-[44%] rounded-full border-2 border-gray-700" />
               <div className="absolute inset-[48%] rounded-full border-4 border-red-600 bg-green-700" />
               <div className="absolute inset-[49.5%] rounded-full border-2 border-gray-900 bg-red-600" />
