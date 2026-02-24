@@ -59,6 +59,8 @@ function AdminDashboard({ user }) {
   const [labDetection, setLabDetection] = useState(null);
   const [labVideoReady, setLabVideoReady] = useState(false);
   const [labAutoSave, setLabAutoSave] = useState(true);
+  const [labCorrectionMode, setLabCorrectionMode] = useState(false);
+  const [labLastFrame, setLabLastFrame] = useState('');
   const labVideoRef = useRef(null);
 
   useEffect(() => {
@@ -296,6 +298,8 @@ function AdminDashboard({ user }) {
     try {
       const imageBase64 = captureLabFrame();
       if (!imageBase64) throw new Error('Frame non disponibile. Avvia camera.');
+      setLabLastFrame(imageBase64);
+      setLabCorrectionMode(false);
       const detectRes = await fetchWithAuth(`${API_BASE}/training/autoscore/yolo-detect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -336,6 +340,22 @@ function AdminDashboard({ user }) {
     const x = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
     setLabExpected(boardCodeFromPoint(x, y));
+  };
+
+  const handleLabSaveCorrection = async () => {
+    if (!labLastFrame) return setLabError('Nessun frame da correggere. Fai prima Rileva YOLO.');
+    if (!labExpected.trim()) return setLabError('Inserisci Atteso prima di salvare la correzione.');
+    setLabBusy(true);
+    setLabError('');
+    try {
+      await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0));
+      setLabInfo('Correzione salvata.');
+      setLabCorrectionMode(false);
+    } catch (err) {
+      setLabError(err.message || 'Errore salvataggio correzione');
+    } finally {
+      setLabBusy(false);
+    }
   };
 
   return (
@@ -510,6 +530,7 @@ function AdminDashboard({ user }) {
         <div className="flex flex-wrap gap-2 mb-3">
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
           <button onClick={handleLabDetect} disabled={labBusy} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
@@ -571,10 +592,17 @@ function AdminDashboard({ user }) {
                 />
               )}
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-              <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20" className="border rounded px-2 py-1" />
-              <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder="Nota" className="border rounded px-2 py-1" />
-            </div>
+            {labCorrectionMode && (
+              <div className="mt-3 space-y-2 text-sm">
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20" className="border rounded px-2 py-1" />
+                  <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder="Nota correzione" className="border rounded px-2 py-1" />
+                </div>
+                <button onClick={handleLabSaveCorrection} disabled={labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">
+                  Salva correzione
+                </button>
+              </div>
+            )}
             <div className="mt-2 text-sm text-gray-700">
               <div>Predetto: <b>{labDetection?.predictedCode || '-'}</b></div>
               <div>Confidence: <b>{labDetection?.confidence ? Number(labDetection.confidence).toFixed(3) : '-'}</b></div>
