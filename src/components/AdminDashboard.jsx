@@ -649,7 +649,7 @@ function AdminDashboard({ user }) {
           </div>
           <div>
             <div
-              className="relative w-full max-w-sm aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-gray-200"
+              className="relative w-full max-w-[560px] aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-gray-200"
               onClick={handleBoardClick}
               onMouseMove={handleBoardMouseMove}
               onMouseLeave={handleBoardMouseLeave}
