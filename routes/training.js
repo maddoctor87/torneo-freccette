@@ -836,6 +836,33 @@ router.post('/training/autoscore/calibration/:sessionId', authenticateToken, (re
 });
 
 
+router.post('/training/autoscore/aruco-preview', authenticateToken, async (req, res) => {
+  const { imageBase64 } = req.body || {};
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    return res.status(400).json({ error: 'imageBase64 mancante.' });
+  }
+
+  const arucoUrl = process.env.ARUCO_INFERENCE_URL || 'http://100.122.195.67:8766/warp';
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const resp = await fetch(arucoUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64 }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return res.status(502).json({ error: data?.error || 'Errore servizio ArUco.' });
+    }
+    return res.json(data);
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Errore ArUco preview.' });
+  }
+});
+
 router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, res) => {
   const { imageBase64 } = req.body || {};
   if (!imageBase64 || typeof imageBase64 !== 'string') {

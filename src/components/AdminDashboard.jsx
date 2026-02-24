@@ -91,6 +91,8 @@ function AdminDashboard({ user }) {
   const [labBorderline, setLabBorderline] = useState(false);
   const [labBusy, setLabBusy] = useState(false);
   const [labDetection, setLabDetection] = useState(null);
+  const [labArucoPreview, setLabArucoPreview] = useState('');
+  const [labArucoInfo, setLabArucoInfo] = useState('');
   const [labVideoReady, setLabVideoReady] = useState(false);
   // autosave removed: manual labeling only
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
@@ -366,6 +368,31 @@ function AdminDashboard({ user }) {
     setLabDetail('borderline');
     setLabBorderline(false);
     setLabCorrectionMode(false);
+  };
+
+  const handleLabArucoPreview = async () => {
+    setLabError('');
+    setLabArucoInfo('');
+    try {
+      const imageBase64 = captureLabFrame();
+      if (!imageBase64) throw new Error('Frame non disponibile. Avvia camera.');
+      const res = await fetchWithAuth(`${API_BASE}/training/autoscore/aruco-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Errore preview ArUco');
+      if (data?.previewBase64) {
+        setLabArucoPreview(data.previewBase64.startsWith('data:') ? data.previewBase64 : `data:image/jpeg;base64,${data.previewBase64}`);
+        setLabArucoInfo(`marker: ${data.markerCount ?? 0}`);
+      } else {
+        setLabArucoPreview('');
+        setLabArucoInfo('Marker non trovati');
+      }
+    } catch (err) {
+      setLabError(err.message || 'Errore ArUco');
+    }
   };
 
   const handleLabDetect = async () => {
@@ -654,6 +681,7 @@ function AdminDashboard({ user }) {
         <div className="flex flex-wrap gap-2 mb-3">
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
           <button onClick={handleLabDetect} disabled={labBusy || labPendingTurnReset} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <button onClick={handleLabArucoPreview} className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded">Preview ArUco</button>
           <button onClick={handleLabSaveCorrect} disabled={!labDetection?.found || labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento corretto</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
           <button onClick={() => setLabShowCalibration(v => !v)} className="bg-slate-700 hover:bg-slate-800 text-white px-3 py-2 rounded">{labShowCalibration ? 'Nascondi calibrazione' : 'Calibrazione'}</button>
@@ -679,6 +707,8 @@ function AdminDashboard({ user }) {
               className="w-full rounded border bg-black"
             />
             <p className="text-xs text-gray-600 mt-1">Camera: {labVideoReady ? 'ok' : 'non pronta'}</p>
+            {labArucoInfo && <p className="text-xs text-indigo-700 mt-1">ArUco: {labArucoInfo}</p>}
+            {labArucoPreview && <img src={labArucoPreview} alt="Aruco preview" className="w-full mt-2 rounded border" />}
           </div>
           <div>
             <div
