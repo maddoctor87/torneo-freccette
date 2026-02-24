@@ -80,7 +80,20 @@ function AdminDashboard({ user }) {
   const [labTurnShots, setLabTurnShots] = useState([]);
   const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
   const [labHover, setLabHover] = useState(null);
+  const [labStats, setLabStats] = useState({ validFrames: 0, totalFrames: 0 });
   const labVideoRef = useRef(null);
+
+  const fetchLabStats = async () => {
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/autoscore/stats`);
+      const data = await res.json();
+      if (res.ok) {
+        setLabStats({ validFrames: data.validFrames || 0, totalFrames: data.totalFrames || 0 });
+      }
+    } catch {
+      // silent
+    }
+  };
 
   useEffect(() => {
     // Recupera la lista degli utenti
@@ -121,6 +134,7 @@ function AdminDashboard({ user }) {
     };
 
     fetchSeasons();
+    fetchLabStats();
   }, []);
 
   const handleRoleChange = async (id, newRole) => {
@@ -307,6 +321,7 @@ function AdminDashboard({ user }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error || 'Errore salvataggio frame');
+    fetchLabStats();
     return data;
   };
 
@@ -604,7 +619,8 @@ function AdminDashboard({ user }) {
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
-        <div className="mb-3 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
+        <div className="mb-1 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
+        <div className="mb-3 text-sm text-blue-900">Frame validi dataset: <b>{labStats.validFrames}</b> / {labStats.totalFrames}</div>
         {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
         {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
         <div className="grid md:grid-cols-2 gap-4">

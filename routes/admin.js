@@ -1,8 +1,26 @@
 import express from 'express';
 import db from '../database.js';
+import fs from 'fs';
+import path from 'path';
 import authenticateToken from '../middlewares/authenticateToken.js';
 
 const router = express.Router();
+
+// Lista utenti (solo admin)
+router.get('/admin/users', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Accesso negato' });
+  }
+
+  db.all(
+    'SELECT id, email, nickname, role FROM users ORDER BY id ASC',
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: 'Errore durante il recupero degli utenti.' });
+      res.json(rows || []);
+    }
+  );
+});
 
 // Health check admin (solo admin)
 router.get('/admin/health', authenticateToken, (req, res) => {
@@ -24,6 +42,54 @@ router.get('/admin/health', authenticateToken, (req, res) => {
       }
     });
   });
+});
+
+// Statistiche frame validi autoscore (solo admin)
+router.get('/admin/autoscore/stats', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Accesso negato' });
+  }
+  const baseDir = path.resolve(process.cwd(), 'autoscore-captures');
+  const validCode = /^(M|SB|DB|D(?:[1-9]|1\d|20)|T(?:[1-9]|1\d|20)|S(?:[1-9]|1\d|20)(?:I|O))$/;
+  const noteRe = /^pred\s+([A-Z0-9]+)\s+atteso\s+([A-Z0-9]+)(\s*-\s*.+)?(\s*\[borderline\])?$/i;
+  const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+
+  let validFrames = 0;
+  let totalFrames = 0;
+
+  try {
+    if (!fs.existsSync(baseDir)) return res.json({ validFrames: 0, totalFrames: 0 });
+    const days = fs.readdirSync(baseDir).filter((d) => isDay(d));
+    for (const day of days) {
+      const dayDir = path.join(baseDir, day);
+      if (!fs.statSync(dayDir).isDirectory()) continue;
+      const files = fs.readdirSync(dayDir).filter((f) => f.endsWith('.json'));
+      for (const f of files) {
+        totalFrames += 1;
+        try {
+          const d = JSON.parse(fs.readFileSync(path.join(dayDir, f), 'utf8'));
+          const pred = (d.predictedCode || '').trim();
+          const exp = (d.expectedCode || '').trim();
+          const note = (d.note || '').trim();
+          let ok = !!exp && validCode.test(exp) && (!pred || validCode.test(pred));
+          if (note) {
+            const m = note.match(noteRe);
+            if (!m) ok = false;
+            else {
+              if (pred && m[1].toUpperCase() !== pred.toUpperCase()) ok = false;
+              if (exp && m[2].toUpperCase() !== exp.toUpperCase()) ok = false;
+            }
+          }
+          if (ok) validFrames += 1;
+        } catch {
+          // skip invalid json
+        }
+      }
+    }
+    return res.json({ validFrames, totalFrames });
+  } catch (err) {
+    return res.status(500).json({ error: 'Errore lettura statistiche autoscore.' });
+  }
 });
 
 // Aggiorna ruolo utente
