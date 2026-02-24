@@ -94,6 +94,7 @@ function AdminDashboard({ user }) {
   const [labDetection, setLabDetection] = useState(null);
   const [labArucoPreview, setLabArucoPreview] = useState('');
   const [labArucoInfo, setLabArucoInfo] = useState('');
+  const [labYoloDebugPreview, setLabYoloDebugPreview] = useState('');
   const [labVideoReady, setLabVideoReady] = useState(false);
   // autosave removed: manual labeling only
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
@@ -340,6 +341,37 @@ function AdminDashboard({ user }) {
     return canvas.toDataURL('image/jpeg', 0.9);
   };
 
+  const buildYoloDebugPreview = (imageBase64, detectData) => {
+    if (!imageBase64) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0);
+      if (detectData?.found) {
+        const px = Number(detectData.x) * canvas.width;
+        const py = Number(detectData.y) * canvas.height;
+        ctx.strokeStyle = '#ff00aa';
+        ctx.lineWidth = Math.max(2, Math.round(canvas.width / 400));
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(8, canvas.width / 40), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ff00aa';
+        ctx.fillRect(px - 2, py - 2, 4, 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(8, 8, 270, 30);
+        ctx.fillStyle = '#fff';
+        ctx.font = '16px sans-serif';
+        ctx.fillText(`YOLO x:${Number(detectData.x).toFixed(3)} y:${Number(detectData.y).toFixed(3)}`, 14, 29);
+      }
+      setLabYoloDebugPreview(canvas.toDataURL('image/jpeg', 0.9));
+    };
+    img.src = imageBase64;
+  };
+
   const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null, expectedOverride = null, dartsInFrameOverride = null) => {
     const note = [noteOverride ?? labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
     const res = await fetchWithAuth(`${API_BASE}/training/autoscore/capture-frame`, {
@@ -412,6 +444,7 @@ function AdminDashboard({ user }) {
       });
       const detectData = await detectRes.json().catch(() => ({}));
       if (!detectRes.ok) throw new Error(detectData?.error || 'Errore detect');
+      buildYoloDebugPreview(imageBase64, detectData);
       if (!detectData?.found) {
         setLabDetection(null);
         setLabInfo('Nessuna detection.');
@@ -719,6 +752,12 @@ function AdminDashboard({ user }) {
             <p className="text-xs text-gray-600 mt-1">Camera: {labVideoReady ? 'ok' : 'non pronta'}</p>
             {labArucoInfo && <p className="text-xs text-indigo-700 mt-1">ArUco: {labArucoInfo}</p>}
             {labArucoPreview && <img src={labArucoPreview} alt="Aruco preview" className="w-full mt-2 rounded border" />}
+            {labYoloDebugPreview && (
+              <div className="mt-2">
+                <p className="text-xs text-fuchsia-700 mb-1">Preview YOLO/OpenCV-like</p>
+                <img src={labYoloDebugPreview} alt="YOLO debug preview" className="w-full rounded border" />
+              </div>
+            )}
           </div>
           <div>
             <div
