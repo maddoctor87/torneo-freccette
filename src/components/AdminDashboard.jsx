@@ -5,6 +5,15 @@ import React, { useEffect, useRef, useState } from 'react';
 const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const BOARD_IMAGE_URL = `${import.meta.env.BASE_URL}dartboard-virtual.jpg`;
+const CORRECTION_DETAILS = [
+  'borderline',
+  'vicino filo',
+  'occluso da altro dardo',
+  'luce bassa',
+  'riflesso',
+  'motion blur',
+  'angolo camera'
+];
 
 const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   const clean = (note || '').trim().toUpperCase();
@@ -60,6 +69,7 @@ function AdminDashboard({ user }) {
   const [labInfo, setLabInfo] = useState('');
   const [labExpected, setLabExpected] = useState('');
   const [labNote, setLabNote] = useState('');
+  const [labDetail, setLabDetail] = useState('borderline');
   const [labBorderline, setLabBorderline] = useState(false);
   const [labBusy, setLabBusy] = useState(false);
   const [labDetection, setLabDetection] = useState(null);
@@ -281,8 +291,8 @@ function AdminDashboard({ user }) {
     return canvas.toDataURL('image/jpeg', 0.9);
   };
 
-  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null) => {
-    const note = [labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
+  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null) => {
+    const note = [noteOverride ?? labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
     const res = await fetchWithAuth(`${API_BASE}/training/autoscore/capture-frame`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -305,6 +315,7 @@ function AdminDashboard({ user }) {
     setLabDetection(null);
     setLabExpected('');
     setLabNote('');
+    setLabDetail('borderline');
     setLabBorderline(false);
     setLabCorrectionMode(false);
   };
@@ -375,13 +386,21 @@ function AdminDashboard({ user }) {
   const handleLabSaveCorrection = async () => {
     if (!labLastFrame) return setLabError('Nessun frame da correggere. Fai prima Rileva YOLO.');
     if (!labExpected.trim()) return setLabError('Inserisci Atteso prima di salvare la correzione.');
-    if (!isValidCorrectionNote(labNote, labDetection?.predictedCode, labExpected)) {
-      return setLabError(`Formato nota non valido. Usa: "pred ${labDetection?.predictedCode || 'S20I'} atteso ${labExpected.trim().toUpperCase()} - dettaglio"`);
+
+    const expected = labExpected.trim().toUpperCase();
+    const predicted = (labDetection?.predictedCode || '').toUpperCase();
+    const detail = (labDetail || 'borderline').trim();
+    const generatedNote = `pred ${predicted} atteso ${expected} - ${detail}`;
+
+    if (!isValidCorrectionNote(generatedNote, predicted, expected)) {
+      return setLabError('Errore interno composizione nota.');
     }
+
+    setLabNote(generatedNote);
     setLabBusy(true);
     setLabError('');
     try {
-      await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0));
+      await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0), generatedNote);
       setLabInfo(labPendingTurnReset ? 'Correzione salvata. Turno resettato.' : 'Correzione salvata.');
       setLabCorrectionMode(false);
       if (labPendingTurnReset) resetLabTurn();
@@ -604,10 +623,12 @@ function AdminDashboard({ user }) {
             {labCorrectionMode && (
               <div className="mt-3 space-y-2 text-sm">
                 <div className="grid grid-cols-2 gap-2">
-                  <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20" className="border rounded px-2 py-1" />
-                  <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder={`pred ${labDetection?.predictedCode || 'S20I'} atteso ${labExpected || 'S20'} - nota`} className="border rounded px-2 py-1" />
+                  <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20O" className="border rounded px-2 py-1" />
+                  <select value={labDetail} onChange={(e) => setLabDetail(e.target.value)} className="border rounded px-2 py-1 bg-white">
+                    {CORRECTION_DETAILS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
                 </div>
-                <p className="text-xs text-gray-600">Formato nota obbligatorio: <b>pred CODICE atteso CODICE - dettaglio</b></p>
+                <p className="text-xs text-gray-600">Nota generata: <b>{`pred ${(labDetection?.predictedCode || '-').toUpperCase()} atteso ${(labExpected || '-').toUpperCase()} - ${labDetail}`}</b></p>
                 <button onClick={handleLabSaveCorrection} disabled={labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">
                   Salva correzione
                 </button>
