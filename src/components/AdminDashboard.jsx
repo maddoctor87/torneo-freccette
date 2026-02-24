@@ -62,6 +62,7 @@ function AdminDashboard({ user }) {
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
   const [labLastFrame, setLabLastFrame] = useState('');
   const [labTurnShots, setLabTurnShots] = useState([]);
+  const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
   const labVideoRef = useRef(null);
 
   useEffect(() => {
@@ -294,6 +295,7 @@ function AdminDashboard({ user }) {
 
   const resetLabTurn = () => {
     setLabTurnShots([]);
+    setLabPendingTurnReset(false);
     setLabDetection(null);
     setLabExpected('');
     setLabNote('');
@@ -345,8 +347,8 @@ function AdminDashboard({ user }) {
       }
 
       if (nextCount >= 3) {
-        setLabInfo(`3° dardo: ${predictedCode}. Turno completato, reset automatico.`);
-        setTimeout(() => resetLabTurn(), 600);
+        setLabPendingTurnReset(true);
+        setLabInfo(`3° dardo: ${predictedCode}. Conferma o correggi, poi reset turno.`);
       } else {
         setLabInfo(`Dardo ${nextCount}/3: ${predictedCode}`);
       }
@@ -371,8 +373,9 @@ function AdminDashboard({ user }) {
     setLabError('');
     try {
       await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0));
-      setLabInfo('Correzione salvata.');
+      setLabInfo(labPendingTurnReset ? 'Correzione salvata. Turno resettato.' : 'Correzione salvata.');
       setLabCorrectionMode(false);
+      if (labPendingTurnReset) resetLabTurn();
     } catch (err) {
       setLabError(err.message || 'Errore salvataggio correzione');
     } finally {
@@ -551,13 +554,16 @@ function AdminDashboard({ user }) {
         <h2 className="text-2xl font-bold mb-3">YOLO Lab (Admin)</h2>
         <div className="flex flex-wrap gap-2 mb-3">
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
-          <button onClick={handleLabDetect} disabled={labBusy} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <button onClick={handleLabDetect} disabled={labBusy || labPendingTurnReset} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
-          <button onClick={resetLabTurn} className="bg-gray-700 hover:bg-gray-800 text-white px-3 py-2 rounded">Reset turno</button>
+          {labPendingTurnReset && (
+            <button onClick={resetLabTurn} className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded">Conferma e reset turno</button>
+          )}
+          {!labPendingTurnReset && <button onClick={resetLabTurn} className="bg-gray-700 hover:bg-gray-800 text-white px-3 py-2 rounded">Reset turno</button>}
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
-        <div className="mb-3 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>}</div>
+        <div className="mb-3 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
         {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
         {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
         <div className="grid md:grid-cols-2 gap-4">
