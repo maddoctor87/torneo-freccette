@@ -379,7 +379,10 @@ router.get('/admin/seg-review/item/:split/:id', authenticateToken, (req, res) =>
   if (!fs.existsSync(lblPath)) return res.status(404).json({ error: 'Label non trovata' });
   try {
     const labelText = fs.readFileSync(lblPath, 'utf8');
-    res.json({ split, id, labelText, hasImage: fs.existsSync(imgPath) });
+    const hasImage = fs.existsSync(imgPath);
+    const remoteBase = process.env.SEG_REVIEW_REMOTE_BASE_URL || 'http://100.122.195.67:8777';
+    const remoteImageUrl = `${remoteBase.replace(/\/$/, '')}/${split}/images/${encodeURIComponent(id)}.jpg`;
+    res.json({ split, id, labelText, hasImage, remoteImageUrl });
   } catch {
     res.status(500).json({ error: 'Errore lettura item' });
   }

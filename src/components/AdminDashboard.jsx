@@ -117,6 +117,7 @@ function AdminDashboard({ user }) {
   const [segIndex, setSegIndex] = useState(0);
   const [segLabelText, setSegLabelText] = useState('');
   const [segHasImage, setSegHasImage] = useState(false);
+  const [segImageUrl, setSegImageUrl] = useState('');
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -660,6 +661,7 @@ function AdminDashboard({ user }) {
         if (itemRes.ok) {
           setSegLabelText(itemData.labelText || '');
           setSegHasImage(!!itemData.hasImage);
+          setSegImageUrl(itemData.hasImage ? `${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(items[0])}` : (itemData.remoteImageUrl || ''));
         }
       }
     } catch (e) {
@@ -678,6 +680,7 @@ function AdminDashboard({ user }) {
       if (!res.ok) throw new Error(data.error || 'Errore caricamento item');
       setSegLabelText(data.labelText || '');
       setSegHasImage(!!data.hasImage);
+      setSegImageUrl(data.hasImage ? `${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(id)}` : (data.remoteImageUrl || ''));
     } catch (e) {
       setLabError(e.message || 'Errore segmentation item');
     }
@@ -1063,10 +1066,10 @@ function AdminDashboard({ user }) {
         {segItems.length > 0 && (
           <div className="grid md:grid-cols-2 gap-4">
             <div>
-              {segHasImage ? (
-                <img src={`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(segItems[segIndex])}`} alt="seg item" className="w-full rounded border" />
+              {segImageUrl ? (
+                <img src={segImageUrl} alt="seg item" className="w-full rounded border" />
               ) : (
-                <div className="p-4 text-sm text-gray-600 border rounded bg-white">Immagine non disponibile localmente per questo item.</div>
+                <div className="p-4 text-sm text-gray-600 border rounded bg-white">Immagine non disponibile.</div>
               )}
               <div className="mt-2 text-xs text-gray-700">File: <b>{segItems[segIndex]}</b></div>
               <div className="mt-2 flex gap-2">
