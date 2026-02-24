@@ -306,7 +306,7 @@ function AdminDashboard({ user }) {
     return canvas.toDataURL('image/jpeg', 0.9);
   };
 
-  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null, expectedOverride = null) => {
+  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null, noteOverride = null, expectedOverride = null, dartsInFrameOverride = null) => {
     const note = [noteOverride ?? labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
     const res = await fetchWithAuth(`${API_BASE}/training/autoscore/capture-frame`, {
       method: 'POST',
@@ -316,7 +316,8 @@ function AdminDashboard({ user }) {
         expectedCode: expectedOverride ?? (labExpected.trim() || null),
         predictedCode,
         confidence,
-        note: note || null
+        note: note || null,
+        dartsInFrame: Number.isFinite(Number(dartsInFrameOverride)) ? Number(dartsInFrameOverride) : Math.max(1, Math.min(3, labTurnShots.length || 1))
       })
     });
     const data = await res.json().catch(() => ({}));

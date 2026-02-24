@@ -922,7 +922,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
 
 
 router.post('/training/autoscore/capture-frame', authenticateToken, async (req, res) => {
-  const { imageBase64, expectedCode, predictedCode, confidence, note } = req.body || {};
+  const { imageBase64, expectedCode, predictedCode, confidence, note, dartsInFrame } = req.body || {};
   if (!imageBase64 || typeof imageBase64 !== 'string') {
     return res.status(400).json({ error: 'imageBase64 mancante.' });
   }
@@ -948,6 +948,7 @@ router.post('/training/autoscore/capture-frame', authenticateToken, async (req, 
       predictedCode: predictedCode || null,
       confidence: Number.isFinite(Number(confidence)) ? Number(confidence) : null,
       note: typeof note === 'string' ? note.slice(0, 500) : null,
+      dartsInFrame: Number.isFinite(Number(dartsInFrame)) ? Math.max(1, Math.min(3, Number(dartsInFrame))) : null,
     };
     await fs.writeFile(metaPath, JSON.stringify(meta, null, 2));
 
