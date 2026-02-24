@@ -95,6 +95,8 @@ function AdminDashboard({ user }) {
   const [labArucoPreview, setLabArucoPreview] = useState('');
   const [labArucoInfo, setLabArucoInfo] = useState('');
   const [labYoloDebugPreview, setLabYoloDebugPreview] = useState('');
+  const [labLiveDebug, setLabLiveDebug] = useState(false);
+  const [labLiveMeta, setLabLiveMeta] = useState('');
   const [labVideoReady, setLabVideoReady] = useState(false);
   // autosave removed: manual labeling only
   const [labCorrectionMode, setLabCorrectionMode] = useState(false);
@@ -113,6 +115,8 @@ function AdminDashboard({ user }) {
     }
   });
   const labVideoRef = useRef(null);
+  const labLiveIntervalRef = useRef(null);
+  const labLiveInFlightRef = useRef(false);
 
   const fetchLabStats = async () => {
     try {
@@ -171,6 +175,10 @@ function AdminDashboard({ user }) {
   useEffect(() => {
     localStorage.setItem('yoloLabRingsV1', JSON.stringify(labRings));
   }, [labRings]);
+
+  useEffect(() => () => {
+    if (labLiveIntervalRef.current) clearInterval(labLiveIntervalRef.current);
+  }, []);
 
   const handleRoleChange = async (id, newRole) => {
     try {
@@ -426,6 +434,43 @@ function AdminDashboard({ user }) {
     } catch (err) {
       setLabError(err.message || 'Errore ArUco');
     }
+  };
+
+  const handleLiveTick = async () => {
+    if (labLiveInFlightRef.current) return;
+    const imageBase64 = captureLabFrame();
+    if (!imageBase64) return;
+    labLiveInFlightRef.current = true;
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/training/autoscore/yolo-detect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+      buildYoloDebugPreview(imageBase64, data);
+      if (data?.found) {
+        const code = boardCodeFromPoint(Number(data.x), Number(data.y), { rings: labRings });
+        setLabLiveMeta(`${code} • conf ${Number(data.confidence || 0).toFixed(3)} • ${data.provider || '-'}`);
+      } else {
+        setLabLiveMeta('no-detect');
+      }
+    } finally {
+      labLiveInFlightRef.current = false;
+    }
+  };
+
+  const toggleLiveDebug = () => {
+    const next = !labLiveDebug;
+    setLabLiveDebug(next);
+    if (!next) {
+      if (labLiveIntervalRef.current) clearInterval(labLiveIntervalRef.current);
+      labLiveIntervalRef.current = null;
+      return;
+    }
+    handleLiveTick();
+    labLiveIntervalRef.current = setInterval(handleLiveTick, 700);
   };
 
   const handleLabDetect = async () => {
@@ -716,6 +761,7 @@ function AdminDashboard({ user }) {
         <div className="flex flex-wrap gap-2 mb-3">
           <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
           <button onClick={handleLabDetect} disabled={labBusy || labPendingTurnReset} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <button onClick={toggleLiveDebug} className={`px-3 py-2 rounded text-white ${labLiveDebug ? 'bg-red-600 hover:bg-red-700' : 'bg-purple-600 hover:bg-purple-700'}`}>{labLiveDebug ? 'Stop Stream YOLO' : 'Stream YOLO'}</button>
           <button onClick={handleLabArucoPreview} className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded">Preview ArUco</button>
           <button onClick={handleLabSaveCorrect} disabled={!labDetection?.found || labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento corretto</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
@@ -754,7 +800,7 @@ function AdminDashboard({ user }) {
             {labArucoPreview && <img src={labArucoPreview} alt="Aruco preview" className="w-full mt-2 rounded border" />}
             {labYoloDebugPreview && (
               <div className="mt-2">
-                <p className="text-xs text-fuchsia-700 mb-1">Preview YOLO/OpenCV-like</p>
+                <p className="text-xs text-fuchsia-700 mb-1">Preview YOLO/OpenCV-like {labLiveDebug ? '(live)' : ''} {labLiveMeta ? `• ${labLiveMeta}` : ''}</p>
                 <img src={labYoloDebugPreview} alt="YOLO debug preview" className="w-full rounded border" />
               </div>
             )}
