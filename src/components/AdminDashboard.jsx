@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const BOARD_IMAGE_URL = `${import.meta.env.BASE_URL}dartboard-virtual.jpg`;
+const ARUCO_BASE_URL = `${import.meta.env.BASE_URL}aruco`;
 const CORRECTION_DETAILS = [
   'borderline',
   'vicino filo',
@@ -693,7 +694,14 @@ function AdminDashboard({ user }) {
         </div>
         <div className="mb-1 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
         <div className="mb-1 text-sm text-blue-900">Frame validi dataset: <b>{labStats.validFrames}</b> / {labStats.totalFrames}</div>
-        <div className="mb-3 text-sm text-slate-800">Settore puntatore: <b>{labHover?.code || '-'}</b> • Selezionato: <b>{labExpected || '-'}</b></div>
+        <div className="mb-1 text-sm text-slate-800">Settore puntatore: <b>{labHover?.code || '-'}</b> • Selezionato: <b>{labExpected || '-'}</b></div>
+        <div className="mb-3 flex flex-wrap gap-2 text-xs">
+          <a href={`${ARUCO_BASE_URL}/aruco_sheet_ids_0_1_2_3.png`} download className="bg-indigo-700 hover:bg-indigo-800 text-white px-2 py-1 rounded">Scarica foglio ArUco (A4)</a>
+          <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id0.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID0</a>
+          <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id1.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID1</a>
+          <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id2.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID2</a>
+          <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id3.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID3</a>
+        </div>
         {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
         {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
         <div className="grid md:grid-cols-2 gap-4">
