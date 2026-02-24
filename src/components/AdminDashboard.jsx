@@ -29,12 +29,20 @@ const boardCodeFromPoint = (x, y, options = {}) => {
   const center = Number(rings.center ?? 0.5);
   const centerX = Number(rings.centerX ?? center);
   const centerY = Number(rings.centerY ?? center);
-  const rDoubleOuter = Number(rings.rDoubleOuter ?? 0.377);
-  const rDoubleInner = Number(rings.rDoubleInner ?? 0.337);
-  const rTripleOuter = Number(rings.rTripleOuter ?? 0.263);
-  const rTripleInner = Number(rings.rTripleInner ?? 0.223);
-  const baseSBull = Number(rings.rSBull ?? 0.057);
-  const baseDBull = Number(rings.rDBull ?? 0.026);
+  let rDoubleOuter = Number(rings.rDoubleOuter ?? 0.377);
+  let rDoubleInner = Number(rings.rDoubleInner ?? 0.337);
+  let rTripleOuter = Number(rings.rTripleOuter ?? 0.263);
+  let rTripleInner = Number(rings.rTripleInner ?? 0.223);
+  let baseSBull = Number(rings.rSBull ?? 0.057);
+  let baseDBull = Number(rings.rDBull ?? 0.026);
+
+  // Normalizzazione per evitare anelli invertiti o sovrapposti
+  if (rDoubleInner > rDoubleOuter) [rDoubleInner, rDoubleOuter] = [rDoubleOuter, rDoubleInner];
+  if (rTripleInner > rTripleOuter) [rTripleInner, rTripleOuter] = [rTripleOuter, rTripleInner];
+  rTripleOuter = Math.min(rTripleOuter, rDoubleInner - 0.005);
+  rTripleInner = Math.min(rTripleInner, rTripleOuter - 0.005);
+  baseSBull = Math.min(baseSBull, rTripleInner - 0.005);
+  baseDBull = Math.min(baseDBull, baseSBull - 0.003);
   const rSBull = options.clickAssist ? Math.min(baseSBull + 0.008, rTripleInner - 0.01) : baseSBull;
   const rDBull = options.clickAssist ? Math.min(baseDBull + 0.004, rSBull - 0.006) : baseDBull;
   const dx = x - centerX;
