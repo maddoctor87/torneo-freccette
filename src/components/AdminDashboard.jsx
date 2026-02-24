@@ -4,12 +4,6 @@ import React, { useEffect, useRef, useState } from 'react';
 
 const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-const BOARD_SEG_DEG = 360 / BOARD_ORDER.length;
-const BOARD_CONIC = `conic-gradient(from -99deg, ${BOARD_ORDER.map((_, i) => {
-  const start = (i * BOARD_SEG_DEG).toFixed(2);
-  const end = ((i + 1) * BOARD_SEG_DEG).toFixed(2);
-  return `${i % 2 === 0 ? '#f9fafb' : '#111827'} ${start}deg ${end}deg`;
-}).join(', ')})`;
 
 const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   const clean = (note || '').trim().toUpperCase();
@@ -26,8 +20,8 @@ const boardCodeFromPoint = (x, y, options = {}) => {
   const rDoubleInner = 118 / 320;
   const rTripleOuter = 92 / 320;
   const rTripleInner = 78 / 320;
-  const rSBull = options.clickAssist ? 25 / 320 : 20 / 320;
-  const rDBull = options.clickAssist ? 13 / 320 : 9 / 320;
+  const rSBull = options.clickAssist ? 30 / 320 : 20 / 320;
+  const rDBull = options.clickAssist ? 16 / 320 : 9 / 320;
   const dx = x - center;
   const dy = y - center;
   const r = Math.sqrt(dx * dx + dy * dy);
@@ -592,57 +586,11 @@ function AdminDashboard({ user }) {
           </div>
           <div>
             <div
-              className="relative w-full max-w-sm aspect-square rounded-full border-4 border-gray-900 mx-auto cursor-crosshair overflow-visible"
+              className="relative w-full max-w-sm aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-center bg-cover"
               onClick={handleBoardClick}
               title="Click per impostare atteso"
-              style={{ background: BOARD_CONIC }}
+              style={{ backgroundImage: "url('/dartboard-virtual.jpg')" }}
             >
-              <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" aria-hidden="true">
-                {Array.from({ length: 20 }).map((_, i) => {
-                  const a = ((-99 + i * BOARD_SEG_DEG) * Math.PI) / 180;
-                  const x2 = 50 + Math.cos(a) * 50;
-                  const y2 = 50 + Math.sin(a) * 50;
-                  return <line key={`spoke-${i}`} x1="50" y1="50" x2={x2} y2={y2} stroke="#111827" strokeWidth="0.35" />;
-                })}
-              </svg>
-
-              {/* Fascia DOPPI (leggermente più stretta) */}
-              <div
-                className="absolute inset-0 rounded-full pointer-events-none"
-                style={{
-                  background:
-                    'radial-gradient(circle at center, transparent 0 8.8%, rgba(16,185,129,0.34) 8.8% 21.8%, transparent 21.8% 100%)'
-                }}
-              />
-              <div className="absolute inset-[8.8%] rounded-full border-[6px] border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
-              <div className="absolute inset-[21.8%] rounded-full border-[4px] border-emerald-400" />
-
-              {/* Fascia TRIPLI (divisione tra single interno e single esterno, leggermente più stretta) */}
-              <div
-                className="absolute inset-0 rounded-full pointer-events-none"
-                style={{
-                  background:
-                    'radial-gradient(circle at center, transparent 0 35.8%, rgba(217,70,239,0.35) 35.8% 42.8%, transparent 42.8% 100%)'
-                }}
-              />
-              <div className="absolute inset-[35.8%] rounded-full border-[7px] border-fuchsia-500 shadow-[0_0_14px_rgba(217,70,239,0.9)]" />
-              <div className="absolute inset-[46.8%] rounded-full border-4 border-red-600 bg-green-700" />
-              <div className="absolute inset-[48.5%] rounded-full border-2 border-gray-900 bg-red-600" />
-
-              {BOARD_ORDER.map((n, i) => {
-                const a = ((-90 + i * BOARD_SEG_DEG) * Math.PI) / 180;
-                const r = 47;
-                return (
-                  <span
-                    key={`n-${n}`}
-                    className="absolute text-[10px] font-bold text-black bg-white/80 px-1 rounded -translate-x-1/2 -translate-y-1/2"
-                    style={{ left: `${50 + Math.cos(a) * r}%`, top: `${50 + Math.sin(a) * r}%` }}
-                  >
-                    {n}
-                  </span>
-                );
-              })}
-
               {labDetection?.found && (
                 <div
                   className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
