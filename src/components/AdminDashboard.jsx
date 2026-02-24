@@ -651,7 +651,8 @@ function AdminDashboard({ user }) {
           <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
         </div>
         <div className="mb-1 text-sm text-gray-700">Turno: <b>{labTurnShots.length}/3</b> {labTurnShots.length > 0 && <>• Colpi: {labTurnShots.join(' · ')}</>} {labPendingTurnReset && <span className="text-amber-700 font-semibold">• In attesa di conferma/correzione</span>}</div>
-        <div className="mb-3 text-sm text-blue-900">Frame validi dataset: <b>{labStats.validFrames}</b> / {labStats.totalFrames}</div>
+        <div className="mb-1 text-sm text-blue-900">Frame validi dataset: <b>{labStats.validFrames}</b> / {labStats.totalFrames}</div>
+        <div className="mb-3 text-sm text-slate-800">Settore puntatore: <b>{labHover?.code || '-'}</b> • Selezionato: <b>{labExpected || '-'}</b></div>
         {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
         {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
         <div className="grid md:grid-cols-2 gap-4">
