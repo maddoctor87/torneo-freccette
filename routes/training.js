@@ -902,6 +902,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
 
   // 1) Prima prova modello locale pose (madmachine)
   const poseUrl = process.env.POSE_INFERENCE_URL || 'http://100.122.195.67:8765/infer';
+  const minConf = Number(process.env.AUTOSCORE_MIN_CONF || 0.78);
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3000);
@@ -914,11 +915,15 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     clearTimeout(timeout);
     const poseJson = await poseRes.json().catch(() => ({}));
     if (poseRes.ok && poseJson?.found && Number.isFinite(Number(poseJson?.x)) && Number.isFinite(Number(poseJson?.y))) {
+      const conf = Number(poseJson?.confidence || 0);
+      if (conf < minConf) {
+        return res.json({ found: false, confidence: conf, provider: poseJson?.provider || 'local-pose-onnx', reason: 'low-confidence', aruco: arucoMeta });
+      }
       return res.json({
         found: true,
         x: Math.max(0, Math.min(1, Number(poseJson.x))),
         y: Math.max(0, Math.min(1, Number(poseJson.y))),
-        confidence: Number(poseJson?.confidence || 0),
+        confidence: conf,
         cls: 'dart_pose',
         provider: poseJson?.provider || 'local-pose-onnx',
         aruco: arucoMeta
@@ -965,11 +970,16 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     const x = Math.max(0, Math.min(1, Number(tip.x) / imgW));
     const y = Math.max(0, Math.min(1, Number(tip.y) / imgH));
 
+    const rfConf = Number(tip.confidence || 0);
+    if (rfConf < minConf) {
+      return res.json({ found: false, confidence: rfConf, provider: 'roboflow', reason: 'low-confidence', predictions: preds.slice(0, 10), aruco: arucoMeta });
+    }
+
     return res.json({
       found: true,
       x,
       y,
-      confidence: Number(tip.confidence || 0),
+      confidence: rfConf,
       cls: tip.class,
       provider: 'roboflow',
       predictions: preds.slice(0, 10),
