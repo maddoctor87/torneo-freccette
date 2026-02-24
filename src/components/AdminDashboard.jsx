@@ -722,17 +722,17 @@ function AdminDashboard({ user }) {
               <div className="font-semibold">Calibrazione anelli (manuale)</div>
               <div className="grid grid-cols-3 gap-2 items-center">
                 <label>D outer</label>
-                <input type="range" min="0.300" max="0.450" step="0.001" value={labRings.rDoubleOuter} onChange={(e)=>setLabRings((r)=>({...r,rDoubleOuter:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.240" max="0.520" step="0.002" value={labRings.rDoubleOuter} onChange={(e)=>setLabRings((r)=>({...r,rDoubleOuter:Number(e.target.value)}))} className="col-span-2" />
                 <label>D inner</label>
-                <input type="range" min="0.260" max="0.420" step="0.001" value={labRings.rDoubleInner} onChange={(e)=>setLabRings((r)=>({...r,rDoubleInner:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.200" max="0.500" step="0.002" value={labRings.rDoubleInner} onChange={(e)=>setLabRings((r)=>({...r,rDoubleInner:Number(e.target.value)}))} className="col-span-2" />
                 <label>T outer</label>
-                <input type="range" min="0.180" max="0.340" step="0.001" value={labRings.rTripleOuter} onChange={(e)=>setLabRings((r)=>({...r,rTripleOuter:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.120" max="0.400" step="0.002" value={labRings.rTripleOuter} onChange={(e)=>setLabRings((r)=>({...r,rTripleOuter:Number(e.target.value)}))} className="col-span-2" />
                 <label>T inner</label>
-                <input type="range" min="0.150" max="0.300" step="0.001" value={labRings.rTripleInner} onChange={(e)=>setLabRings((r)=>({...r,rTripleInner:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.090" max="0.360" step="0.002" value={labRings.rTripleInner} onChange={(e)=>setLabRings((r)=>({...r,rTripleInner:Number(e.target.value)}))} className="col-span-2" />
                 <label>SB</label>
-                <input type="range" min="0.030" max="0.110" step="0.001" value={labRings.rSBull} onChange={(e)=>setLabRings((r)=>({...r,rSBull:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.015" max="0.160" step="0.002" value={labRings.rSBull} onChange={(e)=>setLabRings((r)=>({...r,rSBull:Number(e.target.value)}))} className="col-span-2" />
                 <label>DB</label>
-                <input type="range" min="0.010" max="0.070" step="0.001" value={labRings.rDBull} onChange={(e)=>setLabRings((r)=>({...r,rDBull:Number(e.target.value)}))} className="col-span-2" />
+                <input type="range" min="0.005" max="0.110" step="0.002" value={labRings.rDBull} onChange={(e)=>setLabRings((r)=>({...r,rDBull:Number(e.target.value)}))} className="col-span-2" />
               </div>
               <div className="text-[11px] text-gray-600">Dout {labRings.rDoubleOuter.toFixed(3)} · Din {labRings.rDoubleInner.toFixed(3)} · Tout {labRings.rTripleOuter.toFixed(3)} · Tin {labRings.rTripleInner.toFixed(3)} · SB {labRings.rSBull.toFixed(3)} · DB {labRings.rDBull.toFixed(3)}</div>
               <button onClick={() => setLabRings({ rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 })} className="px-2 py-1 rounded bg-gray-700 text-white">Reset anelli</button>
