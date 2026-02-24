@@ -729,7 +729,7 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-              {(() => {
+              {labShowCalibration && (() => {
                 const g = normalizeRings(labRings, false);
                 const cx = g.centerX * 100;
                 const cy = g.centerY * 100;
