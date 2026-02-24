@@ -697,6 +697,7 @@ function AdminDashboard({ user }) {
         <div className="mb-1 text-sm text-slate-800">Settore puntatore: <b>{labHover?.code || '-'}</b> • Selezionato: <b>{labExpected || '-'}</b></div>
         <div className="mb-3 flex flex-wrap gap-2 text-xs">
           <a href={`${ARUCO_BASE_URL}/aruco_sheet_ids_0_1_2_3.png`} download className="bg-indigo-700 hover:bg-indigo-800 text-white px-2 py-1 rounded">Scarica foglio ArUco (A4)</a>
+          <a href={`${ARUCO_BASE_URL}/aruco_a4_big.html`} target="_blank" rel="noreferrer" className="bg-violet-700 hover:bg-violet-800 text-white px-2 py-1 rounded">Stampa A4 BIG</a>
           <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id0.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID0</a>
           <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id1.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID1</a>
           <a href={`${ARUCO_BASE_URL}/aruco_4x4_50_id2.png`} download className="bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded">ID2</a>

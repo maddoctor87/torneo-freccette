@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>ArUco A4 Big</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    body { margin: 0; font-family: Arial, sans-serif; }
+    .note { font-size: 14px; margin: 6mm 0 4mm 0; text-align:center; }
+    .grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 12mm;
+      justify-items: center;
+      align-items: center;
+    }
+    .cell { text-align: center; }
+    .cell img { width: 80mm; height: 80mm; image-rendering: pixelated; border: 0; }
+    .id { margin-top: 3mm; font-size: 20px; font-weight: 700; }
+    .print { position: fixed; right: 12px; top: 12px; padding: 8px 12px; }
+    @media print { .print { display:none; } }
+  </style>
+</head>
+<body>
+  <button class="print" onclick="window.print()">Stampa</button>
+  <div class="note">ArUco 4x4_50 — stampa in scala 100% (NO adatta alla pagina)</div>
+  <div class="grid">
+    <div class="cell"><img src="./aruco_4x4_50_id0.png" alt="ID0"><div class="id">ID 0</div></div>
+    <div class="cell"><img src="./aruco_4x4_50_id1.png" alt="ID1"><div class="id">ID 1</div></div>
+    <div class="cell"><img src="./aruco_4x4_50_id2.png" alt="ID2"><div class="id">ID 2</div></div>
+    <div class="cell"><img src="./aruco_4x4_50_id3.png" alt="ID3"><div class="id">ID 3</div></div>
+  </div>
+</body>
+</html>
