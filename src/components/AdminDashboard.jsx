@@ -596,8 +596,17 @@ function AdminDashboard({ user }) {
 
               <div className="absolute inset-[8%] rounded-full border-[6px] border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
               <div className="absolute inset-[23%] rounded-full border-2 border-gray-700" />
-              <div className="absolute inset-[35%] rounded-full border-[6px] border-fuchsia-500 shadow-[0_0_10px_rgba(217,70,239,0.8)]" />
-              <div className="absolute inset-[44%] rounded-full border-2 border-gray-700" />
+
+              {/* Fascia TRIPLI (divisione tra single interno e single esterno) */}
+              <div
+                className="absolute inset-0 rounded-full pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle at center, transparent 0 35%, rgba(217,70,239,0.35) 35% 44%, transparent 44% 100%)'
+                }}
+              />
+              <div className="absolute inset-[35%] rounded-full border-[8px] border-fuchsia-500 shadow-[0_0_14px_rgba(217,70,239,0.9)]" />
+              <div className="absolute inset-[44%] rounded-full border-[4px] border-fuchsia-400" />
               <div className="absolute inset-[48%] rounded-full border-4 border-red-600 bg-green-700" />
               <div className="absolute inset-[49.5%] rounded-full border-2 border-gray-900 bg-red-600" />
 
