@@ -24,8 +24,7 @@ const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   return m[1] === pred && m[2] === exp;
 };
 
-const boardCodeFromPoint = (x, y, options = {}) => {
-  const rings = options.rings || {};
+const normalizeRings = (rings = {}, clickAssist = false) => {
   const center = Number(rings.center ?? 0.5);
   const centerX = Number(rings.centerX ?? center);
   const centerY = Number(rings.centerY ?? center);
@@ -36,15 +35,23 @@ const boardCodeFromPoint = (x, y, options = {}) => {
   let baseSBull = Number(rings.rSBull ?? 0.057);
   let baseDBull = Number(rings.rDBull ?? 0.026);
 
-  // Normalizzazione per evitare anelli invertiti o sovrapposti
   if (rDoubleInner > rDoubleOuter) [rDoubleInner, rDoubleOuter] = [rDoubleOuter, rDoubleInner];
   if (rTripleInner > rTripleOuter) [rTripleInner, rTripleOuter] = [rTripleOuter, rTripleInner];
   rTripleOuter = Math.min(rTripleOuter, rDoubleInner - 0.005);
   rTripleInner = Math.min(rTripleInner, rTripleOuter - 0.005);
   baseSBull = Math.min(baseSBull, rTripleInner - 0.005);
   baseDBull = Math.min(baseDBull, baseSBull - 0.003);
-  const rSBull = options.clickAssist ? Math.min(baseSBull + 0.008, rTripleInner - 0.01) : baseSBull;
-  const rDBull = options.clickAssist ? Math.min(baseDBull + 0.004, rSBull - 0.006) : baseDBull;
+  const rSBull = clickAssist ? Math.min(baseSBull + 0.008, rTripleInner - 0.01) : baseSBull;
+  const rDBull = clickAssist ? Math.min(baseDBull + 0.004, rSBull - 0.006) : baseDBull;
+  const angleOffsetDeg = Number(rings.angleOffsetDeg ?? 0);
+  const angleScale = Number(rings.angleScale ?? 1);
+
+  return { centerX, centerY, rDoubleOuter, rDoubleInner, rTripleOuter, rTripleInner, rSBull, rDBull, angleOffsetDeg, angleScale };
+};
+
+const boardCodeFromPoint = (x, y, options = {}) => {
+  const n = normalizeRings(options.rings || {}, !!options.clickAssist);
+  const { centerX, centerY, rDoubleOuter, rDoubleInner, rTripleOuter, rTripleInner, rSBull, rDBull, angleOffsetDeg, angleScale } = n;
   const dx = x - centerX;
   const dy = y - centerY;
   const r = Math.sqrt(dx * dx + dy * dy);
@@ -52,8 +59,6 @@ const boardCodeFromPoint = (x, y, options = {}) => {
   if (r <= rDBull) return 'DB';
   if (r <= rSBull) return 'SB';
   const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const angleOffsetDeg = Number(rings.angleOffsetDeg ?? 0);
-  const angleScale = Number(rings.angleScale ?? 1);
   const fromTop = ((((angleDeg + 90) * angleScale) + angleOffsetDeg) % 360 + 360) % 360;
   const seg = 360 / BOARD_ORDER.length;
   const idx = Math.floor((fromTop + seg / 2) / seg) % BOARD_ORDER.length;
@@ -684,22 +689,29 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-              <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
-                {Array.from({ length: 20 }).map((_, i) => {
-                  const a = (((-99 + i * (360 / 20)) * Math.PI) / 180);
-                  const cx = (labRings.centerX ?? 0.5) * 100;
-                  const cy = (labRings.centerY ?? 0.5) * 100;
-                  const x2 = cx + Math.cos(a) * (labRings.rDoubleOuter * 50);
-                  const y2 = cy + Math.sin(a) * (labRings.rDoubleOuter * 50);
-                  return <line key={`ring-spoke-${i}`} x1={cx} y1={cy} x2={x2} y2={y2} stroke="#fbbf24" strokeWidth="0.35" />;
-                })}
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleOuter * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleInner * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleOuter * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleInner * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rSBull * 50} fill="none" stroke="#38bdf8" strokeWidth="0.9" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDBull * 50} fill="none" stroke="#0ea5e9" strokeWidth="1.1" />
-              </svg>
+              {(() => {
+                const g = normalizeRings(labRings, false);
+                const cx = g.centerX * 100;
+                const cy = g.centerY * 100;
+                return (
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
+                    {Array.from({ length: 20 }).map((_, i) => {
+                      const base = -99 + i * (360 / 20);
+                      const aDeg = ((base * g.angleScale) + g.angleOffsetDeg);
+                      const a = (aDeg * Math.PI) / 180;
+                      const x2 = cx + Math.cos(a) * (g.rDoubleOuter * 50);
+                      const y2 = cy + Math.sin(a) * (g.rDoubleOuter * 50);
+                      return <line key={`ring-spoke-${i}`} x1={cx} y1={cy} x2={x2} y2={y2} stroke="#fbbf24" strokeWidth="0.35" />;
+                    })}
+                    <circle cx={cx} cy={cy} r={g.rDoubleOuter * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
+                    <circle cx={cx} cy={cy} r={g.rDoubleInner * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
+                    <circle cx={cx} cy={cy} r={g.rTripleOuter * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
+                    <circle cx={cx} cy={cy} r={g.rTripleInner * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
+                    <circle cx={cx} cy={cy} r={g.rSBull * 50} fill="none" stroke="#38bdf8" strokeWidth="0.9" />
+                    <circle cx={cx} cy={cy} r={g.rDBull * 50} fill="none" stroke="#0ea5e9" strokeWidth="1.1" />
+                  </svg>
+                );
+              })()}
               {labHover && (
                 <>
                   <div
