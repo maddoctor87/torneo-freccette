@@ -676,12 +676,20 @@ function AdminDashboard({ user }) {
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
               <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleOuter * 50} fill="none" stroke="#22c55e" strokeWidth="0.5" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleInner * 50} fill="none" stroke="#22c55e" strokeWidth="0.5" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleOuter * 50} fill="none" stroke="#e879f9" strokeWidth="0.5" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleInner * 50} fill="none" stroke="#e879f9" strokeWidth="0.5" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rSBull * 50} fill="none" stroke="#38bdf8" strokeWidth="0.7" />
-                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDBull * 50} fill="none" stroke="#0ea5e9" strokeWidth="0.9" />
+                {Array.from({ length: 20 }).map((_, i) => {
+                  const a = (((-99 + i * (360 / 20)) * Math.PI) / 180);
+                  const cx = (labRings.centerX ?? 0.5) * 100;
+                  const cy = (labRings.centerY ?? 0.5) * 100;
+                  const x2 = cx + Math.cos(a) * (labRings.rDoubleOuter * 50);
+                  const y2 = cy + Math.sin(a) * (labRings.rDoubleOuter * 50);
+                  return <line key={`ring-spoke-${i}`} x1={cx} y1={cy} x2={x2} y2={y2} stroke="#fbbf24" strokeWidth="0.35" />;
+                })}
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleOuter * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDoubleInner * 50} fill="none" stroke="#22c55e" strokeWidth="0.6" />
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleOuter * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rTripleInner * 50} fill="none" stroke="#e879f9" strokeWidth="0.6" />
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rSBull * 50} fill="none" stroke="#38bdf8" strokeWidth="0.9" />
+                <circle cx={(labRings.centerX ?? 0.5) * 100} cy={(labRings.centerY ?? 0.5) * 100} r={labRings.rDBull * 50} fill="none" stroke="#0ea5e9" strokeWidth="1.1" />
               </svg>
               {labHover && (
                 <>
