@@ -79,14 +79,6 @@ function AdminDashboard({ user }) {
   const [labLastFrame, setLabLastFrame] = useState('');
   const [labTurnShots, setLabTurnShots] = useState([]);
   const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
-  const [labCalib, setLabCalib] = useState(() => {
-    try {
-      const raw = localStorage.getItem('yoloLabCalibV1');
-      return raw ? JSON.parse(raw) : { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0 };
-    } catch {
-      return { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0 };
-    }
-  });
   const labVideoRef = useRef(null);
 
   useEffect(() => {
@@ -275,23 +267,6 @@ function AdminDashboard({ user }) {
     }
   };
 
-  useEffect(() => {
-    localStorage.setItem('yoloLabCalibV1', JSON.stringify(labCalib));
-  }, [labCalib]);
-
-  const applyCalibratedPoint = (x, y) => {
-    const cx = 0.5;
-    const cy = 0.5;
-    let nx = (x - cx) * labCalib.scaleX;
-    let ny = (y - cy) * labCalib.scaleY;
-    const a = (labCalib.rotationDeg * Math.PI) / 180;
-    const rx = nx * Math.cos(a) - ny * Math.sin(a);
-    const ry = nx * Math.sin(a) + ny * Math.cos(a);
-    const ox = rx + cx + labCalib.offsetX;
-    const oy = ry + cy + labCalib.offsetY;
-    return { x: Math.max(0, Math.min(1, ox)), y: Math.max(0, Math.min(1, oy)) };
-  };
-
   const handleLabStartCamera = async () => {
     setLabError('');
     try {
@@ -371,14 +346,9 @@ function AdminDashboard({ user }) {
         }
         return;
       }
-      const calibrated = applyCalibratedPoint(Number(detectData.x), Number(detectData.y));
-      const predictedCode = boardCodeFromPoint(calibrated.x, calibrated.y);
+      const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y));
       setLabDetection({
         ...detectData,
-        rawX: Number(detectData.x),
-        rawY: Number(detectData.y),
-        x: calibrated.x,
-        y: calibrated.y,
         predictedCode,
       });
 
@@ -643,18 +613,12 @@ function AdminDashboard({ user }) {
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-              {labDetection?.found && (() => {
-                const livePoint = applyCalibratedPoint(
-                  Number(labDetection.rawX ?? labDetection.x),
-                  Number(labDetection.rawY ?? labDetection.y)
-                );
-                return (
-                  <div
-                    className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
-                    style={{ left: `${livePoint.x * 100}%`, top: `${livePoint.y * 100}%` }}
-                  />
-                );
-              })()}
+              {labDetection?.found && (
+                <div
+                  className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
+                  style={{ left: `${labDetection.x * 100}%`, top: `${labDetection.y * 100}%` }}
+                />
+              )}
             </div>
             {labCorrectionMode && (
               <div className="mt-3 space-y-2 text-sm">
@@ -674,24 +638,6 @@ function AdminDashboard({ user }) {
               <div>Predetto: <b>{labDetection?.predictedCode || '-'}</b></div>
               <div>Confidence: <b>{labDetection?.confidence ? Number(labDetection.confidence).toFixed(3) : '-'}</b></div>
               <div>Provider: <b>{labDetection?.provider || '-'}</b></div>
-            </div>
-
-            <div className="mt-3 p-2 border rounded bg-white text-xs space-y-2">
-              <div className="font-semibold">Calibrazione prospettica (step 1)</div>
-              <div className="grid grid-cols-2 gap-2 items-center">
-                <label>Offset X</label>
-                <input type="range" min="-0.12" max="0.12" step="0.001" value={labCalib.offsetX} onChange={(e)=>setLabCalib((c)=>({...c, offsetX:Number(e.target.value)}))} />
-                <label>Offset Y</label>
-                <input type="range" min="-0.12" max="0.12" step="0.001" value={labCalib.offsetY} onChange={(e)=>setLabCalib((c)=>({...c, offsetY:Number(e.target.value)}))} />
-                <label>Scala X</label>
-                <input type="range" min="0.75" max="1.25" step="0.001" value={labCalib.scaleX} onChange={(e)=>setLabCalib((c)=>({...c, scaleX:Number(e.target.value)}))} />
-                <label>Scala Y</label>
-                <input type="range" min="0.75" max="1.25" step="0.001" value={labCalib.scaleY} onChange={(e)=>setLabCalib((c)=>({...c, scaleY:Number(e.target.value)}))} />
-                <label>Rotazione</label>
-                <input type="range" min="-20" max="20" step="0.1" value={labCalib.rotationDeg} onChange={(e)=>setLabCalib((c)=>({...c, rotationDeg:Number(e.target.value)}))} />
-              </div>
-              <div className="text-gray-600">ox {labCalib.offsetX.toFixed(3)} • oy {labCalib.offsetY.toFixed(3)} • sx {labCalib.scaleX.toFixed(3)} • sy {labCalib.scaleY.toFixed(3)} • rot {labCalib.rotationDeg.toFixed(1)}°</div>
-              <button onClick={() => setLabCalib({ offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, rotationDeg: 0 })} className="px-2 py-1 bg-gray-700 text-white rounded">Reset calibrazione</button>
             </div>
           </div>
         </div>
