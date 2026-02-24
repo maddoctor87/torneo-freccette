@@ -20,14 +20,14 @@ const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   return m[1] === pred && m[2] === exp;
 };
 
-const boardCodeFromPoint = (x, y) => {
+const boardCodeFromPoint = (x, y, options = {}) => {
   const center = 0.5;
   const rDoubleOuter = 132 / 320;
   const rDoubleInner = 118 / 320;
   const rTripleOuter = 92 / 320;
   const rTripleInner = 78 / 320;
-  const rSBull = 20 / 320;
-  const rDBull = 9 / 320;
+  const rSBull = options.clickAssist ? 25 / 320 : 20 / 320;
+  const rDBull = options.clickAssist ? 13 / 320 : 9 / 320;
   const dx = x - center;
   const dy = y - center;
   const r = Math.sqrt(dx * dx + dy * dy);
@@ -372,7 +372,7 @@ function AdminDashboard({ user }) {
     const rect = evt.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
-    setLabExpected(boardCodeFromPoint(x, y));
+    setLabExpected(boardCodeFromPoint(x, y, { clickAssist: true }));
   };
 
   const handleLabSaveCorrection = async () => {
@@ -626,8 +626,8 @@ function AdminDashboard({ user }) {
                 }}
               />
               <div className="absolute inset-[35.8%] rounded-full border-[7px] border-fuchsia-500 shadow-[0_0_14px_rgba(217,70,239,0.9)]" />
-              <div className="absolute inset-[48%] rounded-full border-4 border-red-600 bg-green-700" />
-              <div className="absolute inset-[49.5%] rounded-full border-2 border-gray-900 bg-red-600" />
+              <div className="absolute inset-[46.8%] rounded-full border-4 border-red-600 bg-green-700" />
+              <div className="absolute inset-[48.5%] rounded-full border-2 border-gray-900 bg-red-600" />
 
               {BOARD_ORDER.map((n, i) => {
                 const a = ((-90 + i * BOARD_SEG_DEG) * Math.PI) / 180;
