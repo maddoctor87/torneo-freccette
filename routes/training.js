@@ -900,9 +900,14 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     }
   }
 
+  const minConf = Number(process.env.AUTOSCORE_MIN_CONF || 0.78);
+  const requireConfirm = process.env.AUTOSCORE_REQUIRE_CONFIRM !== '0';
+  const apiKey = process.env.ROBOFLOW_API_KEY;
+  const model = process.env.ROBOFLOW_MODEL || 'my-first-project-dhujd';
+  const version = process.env.ROBOFLOW_VERSION || '1';
+
   // 1) Prima prova modello locale pose (madmachine)
   const poseUrl = process.env.POSE_INFERENCE_URL || 'http://100.122.195.67:8765/infer';
-  const minConf = Number(process.env.AUTOSCORE_MIN_CONF || 0.78);
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3000);
@@ -919,6 +924,27 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
       if (conf < minConf) {
         return res.json({ found: false, confidence: conf, provider: poseJson?.provider || 'local-pose-onnx', reason: 'low-confidence', aruco: arucoMeta });
       }
+
+      if (requireConfirm && apiKey) {
+        try {
+          const rawConfirm = detectImageBase64.includes(',') ? detectImageBase64.split(',', 2)[1] : detectImageBase64;
+          const rfUrlConfirm = `https://detect.roboflow.com/${model}/${version}?api_key=${apiKey}&format=json`;
+          const rfResConfirm = await fetch(rfUrlConfirm, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: rawConfirm,
+          });
+          const rfJsonConfirm = await rfResConfirm.json().catch(() => ({}));
+          const predsConfirm = Array.isArray(rfJsonConfirm?.predictions) ? rfJsonConfirm.predictions : [];
+          const tipConfirm = predsConfirm.find((p) => ['dart_tip', 'arrow_tip', 'dart'].includes(String(p?.class || '').toLowerCase()));
+          if (!tipConfirm || Number(tipConfirm?.confidence || 0) < minConf) {
+            return res.json({ found: false, confidence: conf, provider: poseJson?.provider || 'local-pose-onnx', reason: 'unconfirmed-by-roboflow', aruco: arucoMeta });
+          }
+        } catch {
+          return res.json({ found: false, confidence: conf, provider: poseJson?.provider || 'local-pose-onnx', reason: 'confirm-check-failed', aruco: arucoMeta });
+        }
+      }
+
       return res.json({
         found: true,
         x: Math.max(0, Math.min(1, Number(poseJson.x))),
@@ -934,9 +960,6 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
   }
 
   // 2) Fallback Roboflow detect
-  const apiKey = process.env.ROBOFLOW_API_KEY;
-  const model = process.env.ROBOFLOW_MODEL || 'my-first-project-dhujd';
-  const version = process.env.ROBOFLOW_VERSION || '1';
   if (!apiKey) {
     return res.status(500).json({ error: 'ROBOFLOW_API_KEY non configurata e pose locale non disponibile.' });
   }
