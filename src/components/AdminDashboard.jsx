@@ -1,8 +1,34 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { API_BASE_URL } from '../config/apiConfig';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-const API_BASE = API_BASE_URL;
+const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
+const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+
+const boardCodeFromPoint = (x, y) => {
+  const center = 0.5;
+  const rDoubleOuter = 132 / 320;
+  const rDoubleInner = 118 / 320;
+  const rTripleOuter = 92 / 320;
+  const rTripleInner = 78 / 320;
+  const rSBull = 20 / 320;
+  const rDBull = 9 / 320;
+  const dx = x - center;
+  const dy = y - center;
+  const r = Math.sqrt(dx * dx + dy * dy);
+  if (r > rDoubleOuter) return 'M';
+  if (r <= rDBull) return 'DB';
+  if (r <= rSBull) return 'SB';
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const fromTop = (angleDeg + 90 + 360) % 360;
+  const seg = 360 / BOARD_ORDER.length;
+  const idx = Math.floor((fromTop + seg / 2) / seg) % BOARD_ORDER.length;
+  const num = BOARD_ORDER[idx];
+  if (r >= rDoubleInner) return `D${num}`;
+  if (r >= rTripleOuter) return `S${num}O`;
+  if (r >= rTripleInner) return `T${num}`;
+  return `S${num}I`;
+};
 
 function AdminDashboard({ user }) {
   const [users, setUsers] = useState([]);
@@ -18,6 +44,16 @@ function AdminDashboard({ user }) {
   const [seasonNameInput, setSeasonNameInput] = useState('');
   const [seasonStartDateInput, setSeasonStartDateInput] = useState('');
   const [seasonDurationInput, setSeasonDurationInput] = useState('');
+  const [labError, setLabError] = useState('');
+  const [labInfo, setLabInfo] = useState('');
+  const [labExpected, setLabExpected] = useState('');
+  const [labNote, setLabNote] = useState('');
+  const [labBorderline, setLabBorderline] = useState(false);
+  const [labBusy, setLabBusy] = useState(false);
+  const [labDetection, setLabDetection] = useState(null);
+  const [labVideoReady, setLabVideoReady] = useState(false);
+  const [labAutoSave, setLabAutoSave] = useState(true);
+  const labVideoRef = useRef(null);
 
   useEffect(() => {
     // Recupera la lista degli utenti
@@ -205,6 +241,97 @@ function AdminDashboard({ user }) {
     }
   };
 
+  const handleLabStartCamera = async () => {
+    setLabError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (labVideoRef.current) {
+        labVideoRef.current.srcObject = stream;
+      }
+    } catch (err) {
+      setLabError(`Camera non disponibile: ${err.message}`);
+    }
+  };
+
+  const captureLabFrame = () => {
+    const video = labVideoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  };
+
+  const handleLabSaveFrame = async (imageBase64, predictedCode = null, confidence = null) => {
+    const note = [labNote?.trim(), labBorderline ? '[borderline]' : ''].filter(Boolean).join(' ');
+    const res = await fetchWithAuth(`${API_BASE}/training/autoscore/capture-frame`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64,
+        expectedCode: labExpected.trim() || null,
+        predictedCode,
+        confidence,
+        note: note || null
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Errore salvataggio frame');
+    return data;
+  };
+
+  const handleLabDetect = async () => {
+    setLabBusy(true);
+    setLabError('');
+    setLabInfo('');
+    try {
+      const imageBase64 = captureLabFrame();
+      if (!imageBase64) throw new Error('Frame non disponibile. Avvia camera.');
+      const detectRes = await fetchWithAuth(`${API_BASE}/training/autoscore/yolo-detect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 })
+      });
+      const detectData = await detectRes.json().catch(() => ({}));
+      if (!detectRes.ok) throw new Error(detectData?.error || 'Errore detect');
+      if (!detectData?.found) {
+        setLabDetection(null);
+        if (labAutoSave) {
+          await handleLabSaveFrame(imageBase64, null, 0);
+          setLabInfo('Nessuna detection, frame salvato per retrain.');
+        } else {
+          setLabInfo('Nessuna detection.');
+        }
+        return;
+      }
+      const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y));
+      setLabDetection({
+        ...detectData,
+        predictedCode,
+      });
+      if (labAutoSave) {
+        await handleLabSaveFrame(imageBase64, predictedCode, Number(detectData.confidence || 0));
+        setLabInfo(`Detection ${predictedCode} salvata.`);
+      } else {
+        setLabInfo(`Detection ${predictedCode} pronta.`);
+      }
+    } catch (err) {
+      setLabError(err.message || 'Errore laboratorio YOLO');
+    } finally {
+      setLabBusy(false);
+    }
+  };
+
+  const handleBoardClick = (evt) => {
+    const rect = evt.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
+    setLabExpected(boardCodeFromPoint(x, y));
+  };
+
   return (
     <div className="container mx-auto px-4 py-6">
       <h1 className="text-3xl font-bold mb-4">Dashboard Admin</h1>
@@ -370,6 +497,60 @@ function AdminDashboard({ user }) {
             <p>Ambiente: {health.nodeEnv}</p>
           </div>
         )}
+      </div>
+
+      <div className="mt-6 mb-8 border border-gray-300 rounded p-4 bg-blue-50">
+        <h2 className="text-2xl font-bold mb-3">YOLO Lab (Admin)</h2>
+        <div className="flex flex-wrap gap-2 mb-3">
+          <button onClick={handleLabStartCamera} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded">Avvia camera</button>
+          <button onClick={handleLabDetect} disabled={labBusy} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
+          <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labAutoSave} onChange={(e) => setLabAutoSave(e.target.checked)} /> Auto-save frame</label>
+          <label className="text-sm inline-flex items-center gap-2 px-2"><input type="checkbox" checked={labBorderline} onChange={(e) => setLabBorderline(e.target.checked)} /> Borderline</label>
+        </div>
+        {labError && <p className="text-red-600 text-sm mb-2">{labError}</p>}
+        {labInfo && <p className="text-green-700 text-sm mb-2">{labInfo}</p>}
+        <div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <video
+              ref={labVideoRef}
+              autoPlay
+              playsInline
+              muted
+              onLoadedMetadata={() => setLabVideoReady(true)}
+              className="w-full rounded border bg-black"
+            />
+            <p className="text-xs text-gray-600 mt-1">Camera: {labVideoReady ? 'ok' : 'non pronta'}</p>
+          </div>
+          <div>
+            <div
+              className="relative w-full max-w-sm aspect-square rounded-full border-4 border-gray-900 bg-white mx-auto cursor-crosshair overflow-hidden"
+              onClick={handleBoardClick}
+              title="Click per impostare atteso"
+            >
+              <div className="absolute inset-[8%] rounded-full border-2 border-red-500" />
+              <div className="absolute inset-[23%] rounded-full border-2 border-green-500" />
+              <div className="absolute inset-[35%] rounded-full border-2 border-red-500" />
+              <div className="absolute inset-[44%] rounded-full border-2 border-green-500" />
+              <div className="absolute inset-[48%] rounded-full border-2 border-red-500" />
+              <div className="absolute inset-[49.5%] rounded-full border-2 border-green-500" />
+              {labDetection?.found && (
+                <div
+                  className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
+                  style={{ left: `${labDetection.x * 100}%`, top: `${labDetection.y * 100}%` }}
+                />
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+              <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20" className="border rounded px-2 py-1" />
+              <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder="Nota" className="border rounded px-2 py-1" />
+            </div>
+            <div className="mt-2 text-sm text-gray-700">
+              <div>Predetto: <b>{labDetection?.predictedCode || '-'}</b></div>
+              <div>Confidence: <b>{labDetection?.confidence ? Number(labDetection.confidence).toFixed(3) : '-'}</b></div>
+              <div>Provider: <b>{labDetection?.provider || '-'}</b></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="mt-6 mb-8 border border-gray-300 rounded p-4 bg-gray-50">
