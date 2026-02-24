@@ -26,14 +26,15 @@ const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
 
 const boardCodeFromPoint = (x, y, options = {}) => {
   const center = 0.5;
-  // Calibrazione per immagine board completa (con number ring esterno visibile)
-  // Scala ridotta rispetto alla board geometrica pura per allineare i cerchi punteggio.
-  const rDoubleOuter = 0.377;
-  const rDoubleInner = 0.337;
-  const rTripleOuter = 0.263;
-  const rTripleInner = 0.223;
-  const rSBull = options.clickAssist ? 0.075 : 0.057;
-  const rDBull = options.clickAssist ? 0.040 : 0.026;
+  const rings = options.rings || {};
+  const rDoubleOuter = Number(rings.rDoubleOuter ?? 0.377);
+  const rDoubleInner = Number(rings.rDoubleInner ?? 0.337);
+  const rTripleOuter = Number(rings.rTripleOuter ?? 0.263);
+  const rTripleInner = Number(rings.rTripleInner ?? 0.223);
+  const baseSBull = Number(rings.rSBull ?? 0.057);
+  const baseDBull = Number(rings.rDBull ?? 0.026);
+  const rSBull = options.clickAssist ? Math.min(baseSBull + 0.018, rTripleInner - 0.01) : baseSBull;
+  const rDBull = options.clickAssist ? Math.min(baseDBull + 0.012, rSBull - 0.006) : baseDBull;
   const dx = x - center;
   const dy = y - center;
   const r = Math.sqrt(dx * dx + dy * dy);
@@ -81,6 +82,14 @@ function AdminDashboard({ user }) {
   const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
   const [labHover, setLabHover] = useState(null);
   const [labStats, setLabStats] = useState({ validFrames: 0, totalFrames: 0 });
+  const [labRings, setLabRings] = useState(() => {
+    try {
+      const raw = localStorage.getItem('yoloLabRingsV1');
+      return raw ? JSON.parse(raw) : { rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 };
+    } catch {
+      return { rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 };
+    }
+  });
   const labVideoRef = useRef(null);
 
   const fetchLabStats = async () => {
@@ -136,6 +145,10 @@ function AdminDashboard({ user }) {
     fetchSeasons();
     fetchLabStats();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem('yoloLabRingsV1', JSON.stringify(labRings));
+  }, [labRings]);
 
   const handleRoleChange = async (id, newRole) => {
     try {
@@ -358,7 +371,7 @@ function AdminDashboard({ user }) {
         setLabInfo('Nessuna detection.');
         return;
       }
-      const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y));
+      const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y), { rings: labRings });
       setLabDetection({
         ...detectData,
         predictedCode,
@@ -388,7 +401,7 @@ function AdminDashboard({ user }) {
     const rect = evt.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
-    const code = boardCodeFromPoint(x, y, { clickAssist: true });
+    const code = boardCodeFromPoint(x, y, { clickAssist: true, rings: labRings });
     return { x, y, code };
   };
 
@@ -695,6 +708,26 @@ function AdminDashboard({ user }) {
               <div>Predetto: <b>{labDetection?.predictedCode || '-'}</b></div>
               <div>Confidence: <b>{labDetection?.confidence ? Number(labDetection.confidence).toFixed(3) : '-'}</b></div>
               <div>Provider: <b>{labDetection?.provider || '-'}</b></div>
+            </div>
+
+            <div className="mt-3 p-3 rounded border bg-white text-xs space-y-2">
+              <div className="font-semibold">Calibrazione anelli (manuale)</div>
+              <div className="grid grid-cols-3 gap-2 items-center">
+                <label>D outer</label>
+                <input type="range" min="0.300" max="0.450" step="0.001" value={labRings.rDoubleOuter} onChange={(e)=>setLabRings((r)=>({...r,rDoubleOuter:Number(e.target.value)}))} className="col-span-2" />
+                <label>D inner</label>
+                <input type="range" min="0.260" max="0.420" step="0.001" value={labRings.rDoubleInner} onChange={(e)=>setLabRings((r)=>({...r,rDoubleInner:Number(e.target.value)}))} className="col-span-2" />
+                <label>T outer</label>
+                <input type="range" min="0.180" max="0.340" step="0.001" value={labRings.rTripleOuter} onChange={(e)=>setLabRings((r)=>({...r,rTripleOuter:Number(e.target.value)}))} className="col-span-2" />
+                <label>T inner</label>
+                <input type="range" min="0.150" max="0.300" step="0.001" value={labRings.rTripleInner} onChange={(e)=>setLabRings((r)=>({...r,rTripleInner:Number(e.target.value)}))} className="col-span-2" />
+                <label>SB</label>
+                <input type="range" min="0.030" max="0.110" step="0.001" value={labRings.rSBull} onChange={(e)=>setLabRings((r)=>({...r,rSBull:Number(e.target.value)}))} className="col-span-2" />
+                <label>DB</label>
+                <input type="range" min="0.010" max="0.070" step="0.001" value={labRings.rDBull} onChange={(e)=>setLabRings((r)=>({...r,rDBull:Number(e.target.value)}))} className="col-span-2" />
+              </div>
+              <div className="text-[11px] text-gray-600">Dout {labRings.rDoubleOuter.toFixed(3)} · Din {labRings.rDoubleInner.toFixed(3)} · Tout {labRings.rTripleOuter.toFixed(3)} · Tin {labRings.rTripleInner.toFixed(3)} · SB {labRings.rSBull.toFixed(3)} · DB {labRings.rDBull.toFixed(3)}</div>
+              <button onClick={() => setLabRings({ rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 })} className="px-2 py-1 rounded bg-gray-700 text-white">Reset anelli</button>
             </div>
           </div>
         </div>
