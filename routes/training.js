@@ -872,29 +872,32 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
   let detectImageBase64 = imageBase64;
   let arucoMeta = { used: false, markerCount: 0 };
 
-  // 0) Prova warp ArUco (se disponibile), fallback trasparente su frame raw
-  const arucoUrl = process.env.ARUCO_INFERENCE_URL || 'http://100.122.195.67:8766/warp';
-  try {
-    const arucoCtrl = new AbortController();
-    const arucoTimeout = setTimeout(() => arucoCtrl.abort(), 2500);
-    const arucoRes = await fetch(arucoUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64 }),
-      signal: arucoCtrl.signal,
-    });
-    clearTimeout(arucoTimeout);
-    const arucoJson = await arucoRes.json().catch(() => ({}));
-    if (arucoRes.ok && arucoJson?.found && arucoJson?.previewBase64) {
-      detectImageBase64 = arucoJson.previewBase64.startsWith('data:')
-        ? arucoJson.previewBase64
-        : `data:image/jpeg;base64,${arucoJson.previewBase64}`;
-      arucoMeta = { used: true, markerCount: Number(arucoJson?.markerCount || 0) };
-    } else if (arucoRes.ok) {
-      arucoMeta = { used: false, markerCount: Number(arucoJson?.markerCount || 0) };
+  // 0) Warp ArUco opzionale (di default DISATTIVO: alcuni modelli performano peggio sul frame warppato)
+  const arucoDetectEnabled = process.env.ARUCO_DETECT_ENABLED === '1';
+  if (arucoDetectEnabled) {
+    const arucoUrl = process.env.ARUCO_INFERENCE_URL || 'http://100.122.195.67:8766/warp';
+    try {
+      const arucoCtrl = new AbortController();
+      const arucoTimeout = setTimeout(() => arucoCtrl.abort(), 2500);
+      const arucoRes = await fetch(arucoUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 }),
+        signal: arucoCtrl.signal,
+      });
+      clearTimeout(arucoTimeout);
+      const arucoJson = await arucoRes.json().catch(() => ({}));
+      if (arucoRes.ok && arucoJson?.found && arucoJson?.previewBase64) {
+        detectImageBase64 = arucoJson.previewBase64.startsWith('data:')
+          ? arucoJson.previewBase64
+          : `data:image/jpeg;base64,${arucoJson.previewBase64}`;
+        arucoMeta = { used: true, markerCount: Number(arucoJson?.markerCount || 0) };
+      } else if (arucoRes.ok) {
+        arucoMeta = { used: false, markerCount: Number(arucoJson?.markerCount || 0) };
+      }
+    } catch {
+      // fallback raw frame
     }
-  } catch {
-    // fallback raw frame
   }
 
   // 1) Prima prova modello locale pose (madmachine)
