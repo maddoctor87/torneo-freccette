@@ -11,6 +11,15 @@ const BOARD_CONIC = `conic-gradient(from -99deg, ${BOARD_ORDER.map((_, i) => {
   return `${i % 2 === 0 ? '#f9fafb' : '#111827'} ${start}deg ${end}deg`;
 }).join(', ')})`;
 
+const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
+  const clean = (note || '').trim().toUpperCase();
+  const pred = (predictedCode || '').trim().toUpperCase();
+  const exp = (expectedCode || '').trim().toUpperCase();
+  const m = clean.match(/^PRED\s+([A-Z0-9]+)\s+ATTESO\s+([A-Z0-9]+)(\s*-\s*.*)?$/);
+  if (!m) return false;
+  return m[1] === pred && m[2] === exp;
+};
+
 const boardCodeFromPoint = (x, y) => {
   const center = 0.5;
   const rDoubleOuter = 132 / 320;
@@ -369,6 +378,9 @@ function AdminDashboard({ user }) {
   const handleLabSaveCorrection = async () => {
     if (!labLastFrame) return setLabError('Nessun frame da correggere. Fai prima Rileva YOLO.');
     if (!labExpected.trim()) return setLabError('Inserisci Atteso prima di salvare la correzione.');
+    if (!isValidCorrectionNote(labNote, labDetection?.predictedCode, labExpected)) {
+      return setLabError(`Formato nota non valido. Usa: "pred ${labDetection?.predictedCode || 'S20I'} atteso ${labExpected.trim().toUpperCase()} - dettaglio"`);
+    }
     setLabBusy(true);
     setLabError('');
     try {
@@ -602,7 +614,8 @@ function AdminDashboard({ user }) {
                     'radial-gradient(circle at center, transparent 0 8.8%, rgba(16,185,129,0.34) 8.8% 21.8%, transparent 21.8% 100%)'
                 }}
               />
-              <div className="absolute inset-[8.8%] rounded-full border-[5px] border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
+              <div className="absolute inset-[8.8%] rounded-full border-[6px] border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
+              <div className="absolute inset-[21.8%] rounded-full border-[4px] border-emerald-400" />
 
               {/* Fascia TRIPLI (divisione tra single interno e single esterno, leggermente più stretta) */}
               <div
@@ -641,8 +654,9 @@ function AdminDashboard({ user }) {
               <div className="mt-3 space-y-2 text-sm">
                 <div className="grid grid-cols-2 gap-2">
                   <input value={labExpected} onChange={(e) => setLabExpected(e.target.value.toUpperCase())} placeholder="Atteso es. S20" className="border rounded px-2 py-1" />
-                  <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder="Nota correzione" className="border rounded px-2 py-1" />
+                  <input value={labNote} onChange={(e) => setLabNote(e.target.value)} placeholder={`pred ${labDetection?.predictedCode || 'S20I'} atteso ${labExpected || 'S20'} - nota`} className="border rounded px-2 py-1" />
                 </div>
+                <p className="text-xs text-gray-600">Formato nota obbligatorio: <b>pred CODICE atteso CODICE - dettaglio</b></p>
                 <button onClick={handleLabSaveCorrection} disabled={labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">
                   Salva correzione
                 </button>
