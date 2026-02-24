@@ -842,11 +842,39 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
     return res.status(400).json({ error: 'imageBase64 mancante.' });
   }
 
+  // 1) Prima prova modello locale pose (madmachine)
+  const poseUrl = process.env.POSE_INFERENCE_URL || 'http://100.122.195.67:8765/infer';
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const poseRes = await fetch(poseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64 }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    const poseJson = await poseRes.json().catch(() => ({}));
+    if (poseRes.ok && poseJson?.found && Number.isFinite(Number(poseJson?.x)) && Number.isFinite(Number(poseJson?.y))) {
+      return res.json({
+        found: true,
+        x: Math.max(0, Math.min(1, Number(poseJson.x))),
+        y: Math.max(0, Math.min(1, Number(poseJson.y))),
+        confidence: Number(poseJson?.confidence || 0),
+        cls: 'dart_pose',
+        provider: poseJson?.provider || 'local-pose-onnx'
+      });
+    }
+  } catch {
+    // fallback sotto
+  }
+
+  // 2) Fallback Roboflow detect
   const apiKey = process.env.ROBOFLOW_API_KEY;
   const model = process.env.ROBOFLOW_MODEL || 'my-first-project-dhujd';
   const version = process.env.ROBOFLOW_VERSION || '1';
   if (!apiKey) {
-    return res.status(500).json({ error: 'ROBOFLOW_API_KEY non configurata.' });
+    return res.status(500).json({ error: 'ROBOFLOW_API_KEY non configurata e pose locale non disponibile.' });
   }
 
   const raw = imageBase64.includes(',') ? imageBase64.split(',', 2)[1] : imageBase64;
@@ -884,6 +912,7 @@ router.post('/training/autoscore/yolo-detect', authenticateToken, async (req, re
       y,
       confidence: Number(tip.confidence || 0),
       cls: tip.class,
+      provider: 'roboflow',
       predictions: preds.slice(0, 10),
     });
   } catch (err) {
