@@ -79,6 +79,7 @@ function AdminDashboard({ user }) {
   const [labLastFrame, setLabLastFrame] = useState('');
   const [labTurnShots, setLabTurnShots] = useState([]);
   const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
+  const [labHover, setLabHover] = useState(null);
   const labVideoRef = useRef(null);
 
   useEffect(() => {
@@ -376,12 +377,24 @@ function AdminDashboard({ user }) {
     }
   };
 
-  const handleBoardClick = (evt) => {
+  const handleBoardPointer = (evt) => {
     const rect = evt.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
-    setLabExpected(boardCodeFromPoint(x, y, { clickAssist: true }));
+    const code = boardCodeFromPoint(x, y, { clickAssist: true });
+    return { x, y, code };
   };
+
+  const handleBoardClick = (evt) => {
+    const p = handleBoardPointer(evt);
+    setLabExpected(p.code);
+  };
+
+  const handleBoardMouseMove = (evt) => {
+    setLabHover(handleBoardPointer(evt));
+  };
+
+  const handleBoardMouseLeave = () => setLabHover(null);
 
   const handleLabSaveCorrection = async () => {
     if (!labLastFrame) return setLabError('Nessun frame da correggere. Fai prima Rileva YOLO.');
@@ -610,9 +623,25 @@ function AdminDashboard({ user }) {
             <div
               className="relative w-full max-w-sm aspect-square rounded-full border-2 border-gray-900 mx-auto cursor-crosshair overflow-hidden bg-gray-200"
               onClick={handleBoardClick}
+              onMouseMove={handleBoardMouseMove}
+              onMouseLeave={handleBoardMouseLeave}
               title="Click per impostare atteso"
             >
               <img src={BOARD_IMAGE_URL} alt="Dartboard virtuale" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+              {labHover && (
+                <>
+                  <div
+                    className="absolute w-4 h-4 border-2 border-cyan-300 rounded-full -translate-x-1/2 -translate-y-1/2 bg-cyan-300/20"
+                    style={{ left: `${labHover.x * 100}%`, top: `${labHover.y * 100}%` }}
+                  />
+                  <div
+                    className="absolute -translate-x-1/2 -translate-y-full px-1.5 py-0.5 rounded bg-cyan-700 text-white text-[10px] font-semibold"
+                    style={{ left: `${labHover.x * 100}%`, top: `${labHover.y * 100}%` }}
+                  >
+                    {labHover.code}
+                  </div>
+                </>
+              )}
               {labDetection?.found && (
                 <div
                   className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
