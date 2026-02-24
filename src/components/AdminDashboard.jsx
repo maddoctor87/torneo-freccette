@@ -410,6 +410,7 @@ function AdminDashboard({ user }) {
     const predicted = (labDetection?.predictedCode || '').toUpperCase();
     const detail = (labDetail || 'borderline').trim();
     const generatedNote = `pred ${predicted} atteso ${expected} - ${detail}`;
+    const shouldReset = labPendingTurnReset || labTurnShots.length >= 3;
 
     if (!isValidCorrectionNote(generatedNote, predicted, expected)) {
       return setLabError('Errore interno composizione nota.');
@@ -420,9 +421,9 @@ function AdminDashboard({ user }) {
     setLabError('');
     try {
       await handleLabSaveFrame(labLastFrame, labDetection?.predictedCode || null, Number(labDetection?.confidence || 0), generatedNote, expected);
-      setLabInfo(labPendingTurnReset ? 'Correzione salvata. Turno resettato.' : 'Correzione salvata.');
+      setLabInfo(shouldReset ? 'Correzione salvata. Turno resettato.' : 'Correzione salvata.');
       setLabCorrectionMode(false);
-      if (labPendingTurnReset) resetLabTurn();
+      if (shouldReset) resetLabTurn();
     } catch (err) {
       setLabError(err.message || 'Errore salvataggio correzione');
     } finally {
@@ -434,13 +435,14 @@ function AdminDashboard({ user }) {
     if (!labLastFrame || !labDetection?.predictedCode) return setLabError('Fai prima Rileva YOLO.');
     const predicted = (labDetection.predictedCode || '').toUpperCase();
     const note = `pred ${predicted} atteso ${predicted} - rilevamento corretto`;
+    const shouldReset = labPendingTurnReset || labTurnShots.length >= 3;
     setLabBusy(true);
     setLabError('');
     try {
       await handleLabSaveFrame(labLastFrame, labDetection.predictedCode, Number(labDetection?.confidence || 0), note, predicted);
       setLabExpected(predicted);
-      setLabInfo(labPendingTurnReset ? 'Rilevamento corretto salvato. Turno resettato.' : 'Rilevamento corretto salvato.');
-      if (labPendingTurnReset) resetLabTurn();
+      setLabInfo(shouldReset ? 'Rilevamento corretto salvato. Turno resettato.' : 'Rilevamento corretto salvato.');
+      if (shouldReset) resetLabTurn();
     } catch (err) {
       setLabError(err.message || 'Errore salvataggio rilevamento corretto');
     } finally {
