@@ -16,6 +16,24 @@ const CORRECTION_DETAILS = [
   'angolo camera'
 ];
 
+const parseSegPolygons = (labelText = '') => {
+  const lines = String(labelText).split('\n').map((l) => l.trim()).filter(Boolean);
+  const polys = [];
+  for (const ln of lines) {
+    const p = ln.split(/\s+/);
+    if (p.length < 7) continue;
+    const cls = Number(p[0]);
+    const pts = [];
+    for (let i = 1; i + 1 < p.length; i += 2) {
+      const x = Number(p[i]);
+      const y = Number(p[i + 1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) pts.push([x, y]);
+    }
+    if (pts.length >= 3) polys.push({ cls, pts });
+  }
+  return polys;
+};
+
 const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   const clean = (note || '').trim().toUpperCase();
   const pred = (predictedCode || '').trim().toUpperCase();
@@ -1067,7 +1085,20 @@ function AdminDashboard({ user }) {
           <div className="grid md:grid-cols-2 gap-4">
             <div>
               {segImageUrl ? (
-                <img src={segImageUrl} alt="seg item" className="w-full rounded border" />
+                <div className="relative w-full">
+                  <img src={segImageUrl} alt="seg item" className="w-full rounded border" />
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+                    {parseSegPolygons(segLabelText).map((poly, idx) => {
+                      const points = poly.pts.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ');
+                      const hue = ((Number(poly.cls || 0) * 47) % 360);
+                      return (
+                        <g key={`seg-poly-${idx}`}>
+                          <polygon points={points} fill={`hsla(${hue}, 90%, 55%, 0.20)`} stroke={`hsl(${hue}, 95%, 45%)`} strokeWidth="1.8" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
               ) : (
                 <div className="p-4 text-sm text-gray-600 border rounded bg-white">Immagine non disponibile.</div>
               )}
