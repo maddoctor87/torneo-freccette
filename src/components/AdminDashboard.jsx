@@ -4,6 +4,12 @@ import React, { useEffect, useRef, useState } from 'react';
 
 const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`;
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const BOARD_SEG_DEG = 360 / BOARD_ORDER.length;
+const BOARD_CONIC = `conic-gradient(from -99deg, ${BOARD_ORDER.map((_, i) => {
+  const start = (i * BOARD_SEG_DEG).toFixed(2);
+  const end = ((i + 1) * BOARD_SEG_DEG).toFixed(2);
+  return `${i % 2 === 0 ? '#f9fafb' : '#111827'} ${start}deg ${end}deg`;
+}).join(', ')})`;
 
 const boardCodeFromPoint = (x, y) => {
   const center = 0.5;
@@ -523,16 +529,32 @@ function AdminDashboard({ user }) {
           </div>
           <div>
             <div
-              className="relative w-full max-w-sm aspect-square rounded-full border-4 border-gray-900 bg-white mx-auto cursor-crosshair overflow-hidden"
+              className="relative w-full max-w-sm aspect-square rounded-full border-4 border-gray-900 mx-auto cursor-crosshair overflow-visible"
               onClick={handleBoardClick}
               title="Click per impostare atteso"
+              style={{ background: BOARD_CONIC }}
             >
-              <div className="absolute inset-[8%] rounded-full border-2 border-red-500" />
-              <div className="absolute inset-[23%] rounded-full border-2 border-green-500" />
-              <div className="absolute inset-[35%] rounded-full border-2 border-red-500" />
-              <div className="absolute inset-[44%] rounded-full border-2 border-green-500" />
-              <div className="absolute inset-[48%] rounded-full border-2 border-red-500" />
-              <div className="absolute inset-[49.5%] rounded-full border-2 border-green-500" />
+              <div className="absolute inset-[8%] rounded-full border-4 border-red-600" />
+              <div className="absolute inset-[23%] rounded-full border-2 border-gray-700" />
+              <div className="absolute inset-[35%] rounded-full border-4 border-red-600" />
+              <div className="absolute inset-[44%] rounded-full border-2 border-gray-700" />
+              <div className="absolute inset-[48%] rounded-full border-4 border-red-600 bg-green-700" />
+              <div className="absolute inset-[49.5%] rounded-full border-2 border-gray-900 bg-red-600" />
+
+              {BOARD_ORDER.map((n, i) => {
+                const a = ((-90 + i * BOARD_SEG_DEG) * Math.PI) / 180;
+                const r = 47;
+                return (
+                  <span
+                    key={`n-${n}`}
+                    className="absolute text-[10px] font-bold text-black bg-white/80 px-1 rounded -translate-x-1/2 -translate-y-1/2"
+                    style={{ left: `${50 + Math.cos(a) * r}%`, top: `${50 + Math.sin(a) * r}%` }}
+                  >
+                    {n}
+                  </span>
+                );
+              })}
+
               {labDetection?.found && (
                 <div
                   className="absolute w-3 h-3 bg-fuchsia-600 rounded-full border border-white -translate-x-1/2 -translate-y-1/2"
