@@ -84,6 +84,7 @@ function AdminDashboard({ user }) {
   const [labPendingTurnReset, setLabPendingTurnReset] = useState(false);
   const [labHover, setLabHover] = useState(null);
   const [labStats, setLabStats] = useState({ validFrames: 0, totalFrames: 0 });
+  const [labShowCalibration, setLabShowCalibration] = useState(false);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -640,6 +641,7 @@ function AdminDashboard({ user }) {
           <button onClick={handleLabDetect} disabled={labBusy || labPendingTurnReset} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white px-3 py-2 rounded disabled:opacity-50">{labBusy ? 'Rilevamento...' : 'Rileva YOLO'}</button>
           <button onClick={handleLabSaveCorrect} disabled={!labDetection?.found || labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento corretto</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
+          <button onClick={() => setLabShowCalibration(v => !v)} className="bg-slate-700 hover:bg-slate-800 text-white px-3 py-2 rounded">{labShowCalibration ? 'Nascondi calibrazione' : 'Calibrazione'}</button>
           {labPendingTurnReset && (
             <button onClick={resetLabTurn} className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded">Conferma e reset turno</button>
           )}
@@ -720,29 +722,31 @@ function AdminDashboard({ user }) {
               <div>Provider: <b>{labDetection?.provider || '-'}</b></div>
             </div>
 
-            <div className="mt-3 p-3 rounded border bg-white text-xs space-y-2">
-              <div className="font-semibold">Calibrazione anelli (manuale)</div>
-              <div className="grid grid-cols-3 gap-2 items-center">
-                <label>Center X</label>
-                <input type="range" min="0.300" max="0.700" step="0.002" value={labRings.centerX ?? 0.5} onChange={(e)=>setLabRings((r)=>({...r,centerX:Number(e.target.value)}))} className="col-span-2" />
-                <label>Center Y</label>
-                <input type="range" min="0.300" max="0.700" step="0.002" value={labRings.centerY ?? 0.5} onChange={(e)=>setLabRings((r)=>({...r,centerY:Number(e.target.value)}))} className="col-span-2" />
-                <label>D outer</label>
-                <input type="range" min="0.050" max="0.900" step="0.010" value={labRings.rDoubleOuter} onChange={(e)=>setLabRings((r)=>({...r,rDoubleOuter:Number(e.target.value)}))} className="col-span-2" />
-                <label>D inner</label>
-                <input type="range" min="0.040" max="0.850" step="0.010" value={labRings.rDoubleInner} onChange={(e)=>setLabRings((r)=>({...r,rDoubleInner:Number(e.target.value)}))} className="col-span-2" />
-                <label>T outer</label>
-                <input type="range" min="0.020" max="0.750" step="0.010" value={labRings.rTripleOuter} onChange={(e)=>setLabRings((r)=>({...r,rTripleOuter:Number(e.target.value)}))} className="col-span-2" />
-                <label>T inner</label>
-                <input type="range" min="0.010" max="0.700" step="0.010" value={labRings.rTripleInner} onChange={(e)=>setLabRings((r)=>({...r,rTripleInner:Number(e.target.value)}))} className="col-span-2" />
-                <label>SB</label>
-                <input type="range" min="0.001" max="0.400" step="0.010" value={labRings.rSBull} onChange={(e)=>setLabRings((r)=>({...r,rSBull:Number(e.target.value)}))} className="col-span-2" />
-                <label>DB</label>
-                <input type="range" min="0.001" max="0.300" step="0.010" value={labRings.rDBull} onChange={(e)=>setLabRings((r)=>({...r,rDBull:Number(e.target.value)}))} className="col-span-2" />
+            {labShowCalibration && (
+              <div className="mt-3 p-3 rounded border bg-white text-xs space-y-2">
+                <div className="font-semibold">Calibrazione anelli (manuale)</div>
+                <div className="grid grid-cols-3 gap-2 items-center">
+                  <label>Center X</label>
+                  <input type="range" min="0.300" max="0.700" step="0.002" value={labRings.centerX ?? 0.5} onChange={(e)=>setLabRings((r)=>({...r,centerX:Number(e.target.value)}))} className="col-span-2" />
+                  <label>Center Y</label>
+                  <input type="range" min="0.300" max="0.700" step="0.002" value={labRings.centerY ?? 0.5} onChange={(e)=>setLabRings((r)=>({...r,centerY:Number(e.target.value)}))} className="col-span-2" />
+                  <label>D outer</label>
+                  <input type="range" min="0.050" max="0.900" step="0.010" value={labRings.rDoubleOuter} onChange={(e)=>setLabRings((r)=>({...r,rDoubleOuter:Number(e.target.value)}))} className="col-span-2" />
+                  <label>D inner</label>
+                  <input type="range" min="0.040" max="0.850" step="0.010" value={labRings.rDoubleInner} onChange={(e)=>setLabRings((r)=>({...r,rDoubleInner:Number(e.target.value)}))} className="col-span-2" />
+                  <label>T outer</label>
+                  <input type="range" min="0.020" max="0.750" step="0.010" value={labRings.rTripleOuter} onChange={(e)=>setLabRings((r)=>({...r,rTripleOuter:Number(e.target.value)}))} className="col-span-2" />
+                  <label>T inner</label>
+                  <input type="range" min="0.010" max="0.700" step="0.010" value={labRings.rTripleInner} onChange={(e)=>setLabRings((r)=>({...r,rTripleInner:Number(e.target.value)}))} className="col-span-2" />
+                  <label>SB</label>
+                  <input type="range" min="0.001" max="0.400" step="0.010" value={labRings.rSBull} onChange={(e)=>setLabRings((r)=>({...r,rSBull:Number(e.target.value)}))} className="col-span-2" />
+                  <label>DB</label>
+                  <input type="range" min="0.001" max="0.300" step="0.010" value={labRings.rDBull} onChange={(e)=>setLabRings((r)=>({...r,rDBull:Number(e.target.value)}))} className="col-span-2" />
+                </div>
+                <div className="text-[11px] text-gray-600">Cx {(labRings.centerX ?? 0.5).toFixed(3)} · Cy {(labRings.centerY ?? 0.5).toFixed(3)} · Dout {labRings.rDoubleOuter.toFixed(3)} · Din {labRings.rDoubleInner.toFixed(3)} · Tout {labRings.rTripleOuter.toFixed(3)} · Tin {labRings.rTripleInner.toFixed(3)} · SB {labRings.rSBull.toFixed(3)} · DB {labRings.rDBull.toFixed(3)}</div>
+                <button onClick={() => setLabRings({ centerX: 0.5, centerY: 0.5, rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 })} className="px-2 py-1 rounded bg-gray-700 text-white">Reset anelli</button>
               </div>
-              <div className="text-[11px] text-gray-600">Cx {(labRings.centerX ?? 0.5).toFixed(3)} · Cy {(labRings.centerY ?? 0.5).toFixed(3)} · Dout {labRings.rDoubleOuter.toFixed(3)} · Din {labRings.rDoubleInner.toFixed(3)} · Tout {labRings.rTripleOuter.toFixed(3)} · Tin {labRings.rTripleInner.toFixed(3)} · SB {labRings.rSBull.toFixed(3)} · DB {labRings.rDBull.toFixed(3)}</div>
-              <button onClick={() => setLabRings({ centerX: 0.5, centerY: 0.5, rDoubleOuter: 0.377, rDoubleInner: 0.337, rTripleOuter: 0.263, rTripleInner: 0.223, rSBull: 0.057, rDBull: 0.026 })} className="px-2 py-1 rounded bg-gray-700 text-white">Reset anelli</button>
-            </div>
+            )}
           </div>
         </div>
       </div>
