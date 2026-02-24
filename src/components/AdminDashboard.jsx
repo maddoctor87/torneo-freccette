@@ -17,12 +17,14 @@ const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
 
 const boardCodeFromPoint = (x, y, options = {}) => {
   const center = 0.5;
-  const rDoubleOuter = 132 / 320;
-  const rDoubleInner = 118 / 320;
-  const rTripleOuter = 92 / 320;
-  const rTripleInner = 78 / 320;
-  const rSBull = options.clickAssist ? 30 / 320 : 20 / 320;
-  const rDBull = options.clickAssist ? 16 / 320 : 9 / 320;
+  // Calibrazione per immagine board completa (con number ring esterno visibile)
+  // Scala ridotta rispetto alla board geometrica pura per allineare i cerchi punteggio.
+  const rDoubleOuter = 0.377;
+  const rDoubleInner = 0.337;
+  const rTripleOuter = 0.263;
+  const rTripleInner = 0.223;
+  const rSBull = options.clickAssist ? 0.075 : 0.057;
+  const rDBull = options.clickAssist ? 0.040 : 0.026;
   const dx = x - center;
   const dy = y - center;
   const r = Math.sqrt(dx * dx + dy * dy);
