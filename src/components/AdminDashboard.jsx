@@ -86,6 +86,14 @@ const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   return m[1] === pred && m[2] === exp;
 };
 
+const withAutoGeomFromN13 = (rings = {}) => ({
+  ...rings,
+  centerX: AUTO_GEOM_FROM_N13.centerX,
+  centerY: AUTO_GEOM_FROM_N13.centerY,
+  angleOffsetDeg: AUTO_GEOM_FROM_N13.angleOffsetDeg,
+  angleScale: AUTO_GEOM_FROM_N13.angleScale,
+});
+
 const normalizeRings = (rings = {}, clickAssist = false) => {
   const center = Number(rings.center ?? 0.5);
   const centerX = Number(rings.centerX ?? center);
@@ -167,6 +175,7 @@ function AdminDashboard({ user }) {
   const [labHover, setLabHover] = useState(null);
   const [labStats, setLabStats] = useState({ validFrames: 0, totalFrames: 0 });
   const [labShowCalibration, setLabShowCalibration] = useState(false);
+  const [labGeomProbe, setLabGeomProbe] = useState(null);
   const [reviewDate, setReviewDate] = useState(new Date().toISOString().slice(0, 10));
   const [reviewItems, setReviewItems] = useState([]);
   const [reviewIndex, setReviewIndex] = useState(0);
@@ -533,8 +542,12 @@ function AdminDashboard({ user }) {
       if (!res.ok) return;
       buildYoloDebugPreview(imageBase64, data);
       if (data?.found) {
-        const code = boardCodeFromPoint(Number(data.x), Number(data.y), { rings: labRings });
-        setLabLiveMeta(`${code} • conf ${Number(data.confidence || 0).toFixed(3)} • ${data.provider || '-'}`);
+        const x = Number(data.x);
+        const y = Number(data.y);
+        const code = boardCodeFromPoint(x, y, { rings: labRings });
+        const codeAuto = boardCodeFromPoint(x, y, { rings: withAutoGeomFromN13(labRings) });
+        setLabGeomProbe({ x, y, current: code, auto: codeAuto });
+        setLabLiveMeta(`${code} • auto ${codeAuto} • conf ${Number(data.confidence || 0).toFixed(3)} • ${data.provider || '-'}`);
       } else {
         setLabLiveMeta('no-detect');
       }
@@ -577,10 +590,15 @@ function AdminDashboard({ user }) {
         setLabInfo('Nessuna detection.');
         return;
       }
-      const predictedCode = boardCodeFromPoint(Number(detectData.x), Number(detectData.y), { rings: labRings });
+      const x = Number(detectData.x);
+      const y = Number(detectData.y);
+      const predictedCode = boardCodeFromPoint(x, y, { rings: labRings });
+      const predictedCodeAuto = boardCodeFromPoint(x, y, { rings: withAutoGeomFromN13(labRings) });
+      setLabGeomProbe({ x, y, current: predictedCode, auto: predictedCodeAuto });
       setLabDetection({
         ...detectData,
         predictedCode,
+        predictedCodeAuto,
       });
 
       let nextCount = 0;
@@ -1178,9 +1196,13 @@ function AdminDashboard({ user }) {
               </div>
             )}
             <div className="mt-2 text-sm text-gray-700">
-              <div>Predetto: <b>{labDetection?.predictedCode || '-'}</b></div>
+              <div>Predetto (corrente): <b>{labDetection?.predictedCode || '-'}</b></div>
+              <div>Predetto (auto N13): <b>{labDetection?.predictedCodeAuto || '-'}</b></div>
               <div>Confidence: <b>{labDetection?.confidence ? Number(labDetection.confidence).toFixed(3) : '-'}</b></div>
               <div>Provider: <b>{labDetection?.provider || '-'}</b></div>
+              {labGeomProbe && (
+                <div className="text-[11px] text-teal-700">x {labGeomProbe.x.toFixed(3)} · y {labGeomProbe.y.toFixed(3)} · curr {labGeomProbe.current} · auto {labGeomProbe.auto}</div>
+              )}
             </div>
 
             {labShowCalibration && (
