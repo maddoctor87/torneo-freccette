@@ -17,13 +17,36 @@ const CORRECTION_DETAILS = [
 ];
 
 const SEG_CLASS_OPTIONS = [
-  { id: 0, name: 'N13' }, { id: 1, name: 'N15' }, { id: 2, name: 'N16' }, { id: 3, name: 'N18' },
-  { id: 4, name: 'N4' }, { id: 5, name: 'BOARD' }, { id: 6, name: 'BULL_RING' }, { id: 7, name: 'DBULL' },
-  { id: 8, name: 'N8' }, { id: 9, name: 'N14' }, { id: 10, name: 'SINGLE_INNER' }, { id: 11, name: 'SINGLE_OUTER' },
-  { id: 12, name: 'N7' }, { id: 13, name: 'N10' }, { id: 14, name: 'TD_RING' }, { id: 15, name: 'N2' },
+  // IDs storici già presenti nel dataset
+  { id: 0, name: 'N13' },
+  { id: 1, name: 'N15' },
+  { id: 2, name: 'N16' },
+  { id: 3, name: 'N18' },
+  { id: 4, name: 'N4' },
+  { id: 5, name: 'BOARD' },
+  { id: 6, name: 'BULL_RING' },
+  { id: 7, name: 'DBULL' },
+  { id: 8, name: 'N8' },
+  { id: 9, name: 'N14' },
+  { id: 10, name: 'SINGLE_INNER' },
+  { id: 11, name: 'SINGLE_OUTER' },
+  { id: 12, name: 'N7' },
+  { id: 13, name: 'N10' },
+  { id: 14, name: 'TD_RING' },
+  { id: 15, name: 'N2' },
+  // Nuovi numeri mancanti (review completa N1..N20)
+  { id: 16, name: 'N1' },
+  { id: 17, name: 'N3' },
+  { id: 18, name: 'N5' },
+  { id: 19, name: 'N6' },
+  { id: 20, name: 'N9' },
+  { id: 21, name: 'N11' },
+  { id: 22, name: 'N12' },
+  { id: 23, name: 'N17' },
+  { id: 24, name: 'N19' },
+  { id: 25, name: 'N20' },
 ];
-const SEG_NUMERIC_CLASS_OPTIONS = SEG_CLASS_OPTIONS.filter((c) => /^N\d+$/.test(c.name));
-const SEG_NUMERIC_CLASS_IDS = new Set(SEG_NUMERIC_CLASS_OPTIONS.map((c) => c.id));
+const SEG_CLASS_MAP = Object.fromEntries(SEG_CLASS_OPTIONS.map((c) => [c.id, c.name]));
 
 const parseSegPolygons = (labelText = '') => {
   const lines = String(labelText).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -153,7 +176,6 @@ function AdminDashboard({ user }) {
   const [segPolys, setSegPolys] = useState([]);
   const [segSelectedPoly, setSegSelectedPoly] = useState(0);
   const [segShowRaw, setSegShowRaw] = useState(false);
-  const [segBulkNumberClassId, setSegBulkNumberClassId] = useState(SEG_NUMERIC_CLASS_OPTIONS[0]?.id ?? 0);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -766,12 +788,6 @@ function AdminDashboard({ user }) {
     setSegPolys((prev) => prev.map((p, i) => i === segSelectedPoly ? { ...p, cls: Number(cls) } : p));
   };
 
-  const applyNumberToAllNumericPolys = () => {
-    const target = Number(segBulkNumberClassId);
-    setSegPolys((prev) => prev.map((p) => (SEG_NUMERIC_CLASS_IDS.has(Number(p.cls)) ? { ...p, cls: target } : p)));
-    setLabInfo(`Applicato ${SEG_CLASS_OPTIONS.find((c) => c.id === target)?.name || target} a tutti i box numerici`);
-  };
-
   useEffect(() => {
     return () => {
       if (segImageUrl && segImageUrl.startsWith('blob:')) URL.revokeObjectURL(segImageUrl);
@@ -1181,7 +1197,7 @@ function AdminDashboard({ user }) {
                     onClick={() => setSegSelectedPoly(i)}
                     className={`w-full text-left px-2 py-1 rounded ${i === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
                   >
-                    #{i + 1} • class {poly.cls} • pts {poly.pts.length}
+                    #{i + 1} • class {poly.cls} ({SEG_CLASS_MAP[poly.cls] || 'UNKNOWN'}) • pts {poly.pts.length}
                   </button>
                 ))}
               </div>
@@ -1199,16 +1215,6 @@ function AdminDashboard({ user }) {
                   </select>
                 </div>
               )}
-
-              <div className="mt-2 flex items-center gap-2 text-sm">
-                <span>Applica numero a tutti i box numerici:</span>
-                <select value={segBulkNumberClassId} onChange={(e) => setSegBulkNumberClassId(Number(e.target.value))} className="border rounded px-2 py-1">
-                  {SEG_NUMERIC_CLASS_OPTIONS.map((c) => (
-                    <option key={`bulk-num-${c.id}`} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                <button onClick={applyNumberToAllNumericPolys} className="px-3 py-1 rounded bg-amber-600 text-white">Applica</button>
-              </div>
 
               <div className="mt-3">
                 <button onClick={() => setSegShowRaw((v) => !v)} className="px-3 py-2 rounded bg-slate-700 text-white text-xs">
