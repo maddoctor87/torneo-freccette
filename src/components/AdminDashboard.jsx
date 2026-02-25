@@ -680,6 +680,21 @@ function AdminDashboard({ user }) {
     }
   };
 
+  const loadSegImageUrl = async (split, id) => {
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/image/${split}/${encodeURIComponent(id)}`);
+      if (!res.ok) throw new Error('Immagine non disponibile');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setSegImageUrl((prev) => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return url;
+      });
+    } catch {
+      setSegImageUrl('');
+    }
+  };
+
   const loadSegList = async () => {
     try {
       const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/list?split=${encodeURIComponent(segSplit)}`);
@@ -697,7 +712,7 @@ function AdminDashboard({ user }) {
           setSegPolys(parsed);
           setSegSelectedPoly(0);
           setSegHasImage(!!itemData.hasImage);
-          setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(items[0])}`);
+          await loadSegImageUrl(segSplit, items[0]);
         }
       }
     } catch (e) {
@@ -719,7 +734,7 @@ function AdminDashboard({ user }) {
       setSegPolys(parsed);
       setSegSelectedPoly(0);
       setSegHasImage(!!data.hasImage);
-      setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(id)}`);
+      await loadSegImageUrl(segSplit, id);
     } catch (e) {
       setLabError(e.message || 'Errore segmentation item');
     }
@@ -747,6 +762,12 @@ function AdminDashboard({ user }) {
   const updateSegSelectedClass = (cls) => {
     setSegPolys((prev) => prev.map((p, i) => i === segSelectedPoly ? { ...p, cls: Number(cls) } : p));
   };
+
+  useEffect(() => {
+    return () => {
+      if (segImageUrl && segImageUrl.startsWith('blob:')) URL.revokeObjectURL(segImageUrl);
+    };
+  }, [segImageUrl]);
 
   return (
     <div className="container mx-auto px-4 py-6">
