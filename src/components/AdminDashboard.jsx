@@ -177,6 +177,7 @@ function AdminDashboard({ user }) {
   const [segSelectedPoly, setSegSelectedPoly] = useState(0);
   const [segShowRaw, setSegShowRaw] = useState(false);
   const [segSaving, setSegSaving] = useState(false);
+  const [segClassFilter, setSegClassFilter] = useState('ALL');
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -793,6 +794,15 @@ function AdminDashboard({ user }) {
     setSegPolys((prev) => prev.map((p, i) => i === segSelectedPoly ? { ...p, cls: Number(cls) } : p));
   };
 
+  const filteredSegIndices = segPolys
+    .map((poly, idx) => ({ poly, idx }))
+    .filter(({ poly }) => {
+      if (segClassFilter === 'ALL') return true;
+      if (segClassFilter === 'NUMERIC') return /^N\d+$/.test(SEG_CLASS_MAP[Number(poly.cls)] || '');
+      return Number(poly.cls) === Number(segClassFilter);
+    })
+    .map(({ idx }) => idx);
+
   useEffect(() => {
     return () => {
       if (segImageUrl && segImageUrl.startsWith('blob:')) URL.revokeObjectURL(segImageUrl);
@@ -1195,16 +1205,30 @@ function AdminDashboard({ user }) {
             </div>
             <div>
               <p className="text-xs text-gray-600 mb-2">Review guidata poligoni (consigliato).</p>
+              <div className="flex items-center gap-2 mb-2 text-xs">
+                <span>Filtro:</span>
+                <select value={segClassFilter} onChange={(e) => setSegClassFilter(e.target.value)} className="border rounded px-2 py-1">
+                  <option value="ALL">Tutti</option>
+                  <option value="NUMERIC">Solo Nx</option>
+                  {SEG_CLASS_OPTIONS.map((c) => (
+                    <option key={`filter-${c.id}`} value={String(c.id)}>{c.name}</option>
+                  ))}
+                </select>
+                <span className="text-gray-600">{filteredSegIndices.length}/{segPolys.length}</span>
+              </div>
               <div className="border rounded bg-white p-2 max-h-[220px] overflow-auto text-xs space-y-1">
-                {segPolys.map((poly, i) => (
-                  <button
-                    key={`poly-row-${i}`}
-                    onClick={() => setSegSelectedPoly(i)}
-                    className={`w-full text-left px-2 py-1 rounded ${i === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
-                  >
-                    #{i + 1} • class {poly.cls} ({SEG_CLASS_MAP[poly.cls] || 'UNKNOWN'}) • pts {poly.pts.length}
-                  </button>
-                ))}
+                {filteredSegIndices.map((idx) => {
+                  const poly = segPolys[idx];
+                  return (
+                    <button
+                      key={`poly-row-${idx}`}
+                      onClick={() => setSegSelectedPoly(idx)}
+                      className={`w-full text-left px-2 py-1 rounded ${idx === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
+                    >
+                      #{idx + 1} • class {poly.cls} ({SEG_CLASS_MAP[poly.cls] || 'UNKNOWN'}) • pts {poly.pts.length}
+                    </button>
+                  );
+                })}
               </div>
               {segPolys[segSelectedPoly] && (
                 <div className="mt-2 flex items-center gap-2 text-sm">
