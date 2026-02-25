@@ -1235,8 +1235,8 @@ function AdminDashboard({ user }) {
           </select>
           <button onClick={loadSegList} className="bg-lime-700 hover:bg-lime-800 text-white px-3 py-2 rounded">Carica split</button>
           <span>Item: <b>{segItems.length}</b></span>
-          <span>Originali: <b>{segOriginalCount}</b></span>
-          <span>Editate oggi: <b>{segEditedCount}</b></span>
+          <span className="text-red-700">Originali: <b>{segOriginalCount}</b></span>
+          <span className="text-emerald-700">Editate oggi: <b>{segEditedCount}</b></span>
         </div>
         {segItems.length > 0 && (
           <div className="grid md:grid-cols-2 gap-4">
@@ -1265,7 +1265,9 @@ function AdminDashboard({ user }) {
               ) : (
                 <div className="p-4 text-sm text-gray-600 border rounded bg-white">Immagine non disponibile.</div>
               )}
-              <div className="mt-2 text-xs text-gray-700">File: <b>{segItems[segIndex]}</b></div>
+              <div className={`mt-2 text-xs ${segEditedTodayIds[segItems[segIndex]] ? 'text-emerald-700' : 'text-red-700'}`}>
+                File: <b>{segItems[segIndex]}</b> {segEditedTodayIds[segItems[segIndex]] ? '• EDITATA' : '• DA EDITARE'}
+              </div>
               <div className="mt-2 flex gap-2">
                 <button onClick={() => loadSegItemAt(segIndex - 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Prev</button>
                 <button onClick={() => loadSegItemAt(segIndex + 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Next</button>
@@ -1293,7 +1295,11 @@ function AdminDashboard({ user }) {
                       data-seg-poly-idx={idx}
                       key={`poly-row-${idx}`}
                       onClick={() => setSegSelectedPoly(idx)}
-                      className={`w-full text-left px-2 py-1 rounded ${idx === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
+                      className={`w-full text-left px-2 py-1 rounded border ${idx === segSelectedPoly
+                        ? 'bg-indigo-100 border-indigo-300'
+                        : (segEditedTodayIds[segItems[segIndex]]
+                          ? 'bg-emerald-50 border-emerald-200'
+                          : 'bg-red-50 border-red-200')}`}
                     >
                       #{idx + 1} • class {poly.cls} ({SEG_CLASS_MAP[poly.cls] || 'UNKNOWN'}) • pts {poly.pts.length}
                     </button>
