@@ -178,6 +178,8 @@ function AdminDashboard({ user }) {
   const [segShowRaw, setSegShowRaw] = useState(false);
   const [segSaving, setSegSaving] = useState(false);
   const [segClassFilter, setSegClassFilter] = useState('ALL');
+  const [segOriginalLabelText, setSegOriginalLabelText] = useState('');
+  const [segEditedItems, setSegEditedItems] = useState({});
   const segListRef = useRef(null);
   const [labRings, setLabRings] = useState(() => {
     try {
@@ -731,12 +733,15 @@ function AdminDashboard({ user }) {
       const items = Array.isArray(data.items) ? data.items : [];
       setSegItems(items);
       setSegIndex(0);
+      setSegEditedItems({});
       if (items[0]) {
         const itemRes = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(items[0])}`);
         const itemData = await itemRes.json();
         if (itemRes.ok) {
-          setSegLabelText(itemData.labelText || '');
-          const parsed = parseSegPolygons(itemData.labelText || '');
+          const loadedLabelText = itemData.labelText || '';
+          setSegLabelText(loadedLabelText);
+          setSegOriginalLabelText(loadedLabelText);
+          const parsed = parseSegPolygons(loadedLabelText);
           setSegPolys(parsed);
           setSegSelectedPoly(0);
           setSegHasImage(!!itemData.hasImage);
@@ -757,8 +762,10 @@ function AdminDashboard({ user }) {
       const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(id)}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore caricamento item');
-      setSegLabelText(data.labelText || '');
-      const parsed = parseSegPolygons(data.labelText || '');
+      const loadedLabelText = data.labelText || '';
+      setSegLabelText(loadedLabelText);
+      setSegOriginalLabelText(loadedLabelText);
+      const parsed = parseSegPolygons(loadedLabelText);
       setSegPolys(parsed);
       setSegSelectedPoly(0);
       setSegHasImage(!!data.hasImage);
@@ -782,8 +789,18 @@ function AdminDashboard({ user }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore salvataggio label');
       setSegLabelText(labelTextOut);
+      setSegOriginalLabelText(labelTextOut);
+      setSegEditedItems((prev) => ({ ...prev, [id]: true }));
       const ts = new Date().toLocaleTimeString();
-      setLabInfo(`Salvato: ${id}.txt (${segSplit}) alle ${ts}`);
+
+      const hasNext = segIndex < (segItems.length - 1);
+      setLabInfo(hasNext
+        ? `Salvato: ${id}.txt (${segSplit}) alle ${ts} • passo al prossimo`
+        : `Salvato: ${id}.txt (${segSplit}) alle ${ts} • ultimo item`);
+
+      if (hasNext) {
+        await loadSegItemAt(segIndex + 1);
+      }
     } catch (e) {
       setLabError(e.message || 'Errore salvataggio segmentation');
     } finally {
@@ -803,6 +820,9 @@ function AdminDashboard({ user }) {
       return Number(poly.cls) === Number(segClassFilter);
     })
     .map(({ idx }) => idx);
+
+  const segEditedCount = Object.keys(segEditedItems).length;
+  const segOriginalCount = Math.max(0, segItems.length - segEditedCount);
 
   useEffect(() => {
     if (!filteredSegIndices.length) return;
@@ -1205,6 +1225,8 @@ function AdminDashboard({ user }) {
           </select>
           <button onClick={loadSegList} className="bg-lime-700 hover:bg-lime-800 text-white px-3 py-2 rounded">Carica split</button>
           <span>Item: <b>{segItems.length}</b></span>
+          <span>Originali: <b>{segOriginalCount}</b></span>
+          <span>Editate: <b>{segEditedCount}</b></span>
         </div>
         {segItems.length > 0 && (
           <div className="grid md:grid-cols-2 gap-4">
