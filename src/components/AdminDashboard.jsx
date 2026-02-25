@@ -176,6 +176,7 @@ function AdminDashboard({ user }) {
   const [segPolys, setSegPolys] = useState([]);
   const [segSelectedPoly, setSegSelectedPoly] = useState(0);
   const [segShowRaw, setSegShowRaw] = useState(false);
+  const [segSaving, setSegSaving] = useState(false);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -769,6 +770,7 @@ function AdminDashboard({ user }) {
     const id = segItems[segIndex];
     if (!id) return;
     try {
+      setSegSaving(true);
       const labelTextOut = segPolygonsToText(segPolys);
       const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -778,9 +780,12 @@ function AdminDashboard({ user }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore salvataggio label');
       setSegLabelText(labelTextOut);
-      setLabInfo('Label segmentation salvata');
+      const ts = new Date().toLocaleTimeString();
+      setLabInfo(`Salvato: ${id}.txt (${segSplit}) alle ${ts}`);
     } catch (e) {
       setLabError(e.message || 'Errore salvataggio segmentation');
+    } finally {
+      setSegSaving(false);
     }
   };
 
@@ -1185,7 +1190,7 @@ function AdminDashboard({ user }) {
               <div className="mt-2 flex gap-2">
                 <button onClick={() => loadSegItemAt(segIndex - 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Prev</button>
                 <button onClick={() => loadSegItemAt(segIndex + 1)} className="px-3 py-2 rounded bg-gray-700 text-white">Next</button>
-                <button onClick={saveSegItem} className="px-3 py-2 rounded bg-emerald-600 text-white">Salva label</button>
+                <button onClick={saveSegItem} disabled={segSaving} className="px-3 py-2 rounded bg-emerald-600 text-white disabled:opacity-50">{segSaving ? 'Salvataggio...' : 'Salva label'}</button>
               </div>
             </div>
             <div>
