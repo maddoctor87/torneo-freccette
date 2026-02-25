@@ -16,6 +16,13 @@ const CORRECTION_DETAILS = [
   'angolo camera'
 ];
 
+const SEG_CLASS_OPTIONS = [
+  { id: 0, name: 'N13' }, { id: 1, name: 'N15' }, { id: 2, name: 'N16' }, { id: 3, name: 'N18' },
+  { id: 4, name: 'N4' }, { id: 5, name: 'BOARD' }, { id: 6, name: 'BULL_RING' }, { id: 7, name: 'DBULL' },
+  { id: 8, name: 'N8' }, { id: 9, name: 'N14' }, { id: 10, name: 'SINGLE_INNER' }, { id: 11, name: 'SINGLE_OUTER' },
+  { id: 12, name: 'N7' }, { id: 13, name: 'N10' }, { id: 14, name: 'TD_RING' }, { id: 15, name: 'N2' },
+];
+
 const parseSegPolygons = (labelText = '') => {
   const lines = String(labelText).split('\n').map((l) => l.trim()).filter(Boolean);
   const polys = [];
@@ -33,6 +40,11 @@ const parseSegPolygons = (labelText = '') => {
   }
   return polys;
 };
+
+const segPolygonsToText = (polys = []) => polys.map((poly) => {
+  const coords = poly.pts.flatMap(([x, y]) => [x, y]).map((v) => Number(v).toFixed(6));
+  return `${Number(poly.cls)} ${coords.join(' ')}`;
+}).join('\n');
 
 const isValidCorrectionNote = (note, predictedCode, expectedCode) => {
   const clean = (note || '').trim().toUpperCase();
@@ -136,6 +148,9 @@ function AdminDashboard({ user }) {
   const [segLabelText, setSegLabelText] = useState('');
   const [segHasImage, setSegHasImage] = useState(false);
   const [segImageUrl, setSegImageUrl] = useState('');
+  const [segPolys, setSegPolys] = useState([]);
+  const [segSelectedPoly, setSegSelectedPoly] = useState(0);
+  const [segShowRaw, setSegShowRaw] = useState(false);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -678,6 +693,9 @@ function AdminDashboard({ user }) {
         const itemData = await itemRes.json();
         if (itemRes.ok) {
           setSegLabelText(itemData.labelText || '');
+          const parsed = parseSegPolygons(itemData.labelText || '');
+          setSegPolys(parsed);
+          setSegSelectedPoly(0);
           setSegHasImage(!!itemData.hasImage);
           setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(items[0])}`);
         }
@@ -697,6 +715,9 @@ function AdminDashboard({ user }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore caricamento item');
       setSegLabelText(data.labelText || '');
+      const parsed = parseSegPolygons(data.labelText || '');
+      setSegPolys(parsed);
+      setSegSelectedPoly(0);
       setSegHasImage(!!data.hasImage);
       setSegImageUrl(`${API_BASE}/admin/seg-review/image/${segSplit}/${encodeURIComponent(id)}`);
     } catch (e) {
@@ -708,17 +729,23 @@ function AdminDashboard({ user }) {
     const id = segItems[segIndex];
     if (!id) return;
     try {
+      const labelTextOut = segPolygonsToText(segPolys);
       const res = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ labelText: segLabelText })
+        body: JSON.stringify({ labelText: labelTextOut })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore salvataggio label');
+      setSegLabelText(labelTextOut);
       setLabInfo('Label segmentation salvata');
     } catch (e) {
       setLabError(e.message || 'Errore salvataggio segmentation');
     }
+  };
+
+  const updateSegSelectedClass = (cls) => {
+    setSegPolys((prev) => prev.map((p, i) => i === segSelectedPoly ? { ...p, cls: Number(cls) } : p));
   };
 
   return (
@@ -1088,12 +1115,18 @@ function AdminDashboard({ user }) {
                 <div className="relative w-full">
                   <img src={segImageUrl} alt="seg item" className="w-full rounded border" />
                   <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-                    {parseSegPolygons(segLabelText).map((poly, idx) => {
+                    {segPolys.map((poly, idx) => {
                       const points = poly.pts.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ');
                       const hue = ((Number(poly.cls || 0) * 47) % 360);
+                      const selected = idx === segSelectedPoly;
                       return (
                         <g key={`seg-poly-${idx}`}>
-                          <polygon points={points} fill={`hsla(${hue}, 90%, 55%, 0.20)`} stroke={`hsl(${hue}, 95%, 45%)`} strokeWidth="1.8" />
+                          <polygon
+                            points={points}
+                            fill={`hsla(${hue}, 90%, 55%, ${selected ? 0.33 : 0.18})`}
+                            stroke={selected ? '#111827' : `hsl(${hue}, 95%, 45%)`}
+                            strokeWidth={selected ? '3.2' : '1.8'}
+                          />
                         </g>
                       );
                     })}
@@ -1110,8 +1143,49 @@ function AdminDashboard({ user }) {
               </div>
             </div>
             <div>
-              <p className="text-xs text-gray-600 mb-1">Modifica direttamente il file label YOLO polygon.</p>
-              <textarea value={segLabelText} onChange={(e) => setSegLabelText(e.target.value)} className="w-full min-h-[360px] border rounded p-2 font-mono text-xs" />
+              <p className="text-xs text-gray-600 mb-2">Review guidata poligoni (consigliato).</p>
+              <div className="border rounded bg-white p-2 max-h-[220px] overflow-auto text-xs space-y-1">
+                {segPolys.map((poly, i) => (
+                  <button
+                    key={`poly-row-${i}`}
+                    onClick={() => setSegSelectedPoly(i)}
+                    className={`w-full text-left px-2 py-1 rounded ${i === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
+                  >
+                    #{i + 1} • class {poly.cls} • pts {poly.pts.length}
+                  </button>
+                ))}
+              </div>
+              {segPolys[segSelectedPoly] && (
+                <div className="mt-2 flex items-center gap-2 text-sm">
+                  <span>Classe poligono selezionato:</span>
+                  <select
+                    value={segPolys[segSelectedPoly].cls}
+                    onChange={(e) => updateSegSelectedClass(e.target.value)}
+                    className="border rounded px-2 py-1"
+                  >
+                    {SEG_CLASS_OPTIONS.map((c) => (
+                      <option key={`cls-opt-${c.id}`} value={c.id}>{c.id} - {c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="mt-3">
+                <button onClick={() => setSegShowRaw((v) => !v)} className="px-3 py-2 rounded bg-slate-700 text-white text-xs">
+                  {segShowRaw ? 'Nascondi raw label' : 'Mostra raw label'}
+                </button>
+              </div>
+              {segShowRaw && (
+                <textarea
+                  value={segLabelText}
+                  onChange={(e) => {
+                    setSegLabelText(e.target.value);
+                    setSegPolys(parseSegPolygons(e.target.value));
+                    setSegSelectedPoly(0);
+                  }}
+                  className="w-full min-h-[240px] border rounded p-2 font-mono text-xs mt-2"
+                />
+              )}
             </div>
           </div>
         )}
