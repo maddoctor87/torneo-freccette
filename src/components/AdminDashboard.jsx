@@ -180,6 +180,7 @@ function AdminDashboard({ user }) {
   const [segClassFilter, setSegClassFilter] = useState('ALL');
   const [segOriginalLabelText, setSegOriginalLabelText] = useState('');
   const [segEditedItems, setSegEditedItems] = useState({});
+  const [segEditedTodayIds, setSegEditedTodayIds] = useState({});
   const segListRef = useRef(null);
   const [labRings, setLabRings] = useState(() => {
     try {
@@ -734,6 +735,14 @@ function AdminDashboard({ user }) {
       setSegItems(items);
       setSegIndex(0);
       setSegEditedItems({});
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const meta = Array.isArray(data.itemMeta) ? data.itemMeta : [];
+      const editedMap = {};
+      for (const m of meta) {
+        if (Number(m?.modifiedAt || 0) >= todayStart.getTime() && m?.id) editedMap[m.id] = true;
+      }
+      setSegEditedTodayIds(editedMap);
       if (items[0]) {
         const itemRes = await fetchWithAuth(`${API_BASE}/admin/seg-review/item/${segSplit}/${encodeURIComponent(items[0])}`);
         const itemData = await itemRes.json();
@@ -791,6 +800,7 @@ function AdminDashboard({ user }) {
       setSegLabelText(labelTextOut);
       setSegOriginalLabelText(labelTextOut);
       setSegEditedItems((prev) => ({ ...prev, [id]: true }));
+      setSegEditedTodayIds((prev) => ({ ...prev, [id]: true }));
       const ts = new Date().toLocaleTimeString();
 
       const hasNext = segIndex < (segItems.length - 1);
@@ -821,7 +831,7 @@ function AdminDashboard({ user }) {
     })
     .map(({ idx }) => idx);
 
-  const segEditedCount = Object.keys(segEditedItems).length;
+  const segEditedCount = Object.keys(segEditedTodayIds).length;
   const segOriginalCount = Math.max(0, segItems.length - segEditedCount);
 
   useEffect(() => {
@@ -1226,7 +1236,7 @@ function AdminDashboard({ user }) {
           <button onClick={loadSegList} className="bg-lime-700 hover:bg-lime-800 text-white px-3 py-2 rounded">Carica split</button>
           <span>Item: <b>{segItems.length}</b></span>
           <span>Originali: <b>{segOriginalCount}</b></span>
-          <span>Editate: <b>{segEditedCount}</b></span>
+          <span>Editate oggi: <b>{segEditedCount}</b></span>
         </div>
         {segItems.length > 0 && (
           <div className="grid md:grid-cols-2 gap-4">

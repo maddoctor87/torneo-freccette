@@ -374,12 +374,21 @@ router.get('/admin/seg-review/list', authenticateToken, (req, res) => {
   if (!VALID_SPLITS.has(split)) return res.status(400).json({ error: 'Split non valido' });
   const lblDir = path.join(SEG_REVIEW_DIR, split, 'labels');
   try {
-    if (!fs.existsSync(lblDir)) return res.json({ split, items: [] });
-    const items = fs.readdirSync(lblDir)
-      .filter((f) => f.endsWith('.txt'))
-      .sort()
-      .map((f) => f.replace(/\.txt$/, ''));
-    res.json({ split, items });
+    if (!fs.existsSync(lblDir)) return res.json({ split, items: [], editedToday: 0 });
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    const files = fs.readdirSync(lblDir).filter((f) => f.endsWith('.txt')).sort();
+    const itemMeta = files.map((f) => {
+      const id = f.replace(/\.txt$/, '');
+      const fullPath = path.join(lblDir, f);
+      const st = fs.statSync(fullPath);
+      return { id, modifiedAt: st.mtimeMs };
+    });
+    const items = itemMeta.map((x) => x.id);
+    const editedToday = itemMeta.filter((x) => Number(x.modifiedAt) >= todayStart).length;
+
+    res.json({ split, items, itemMeta, editedToday });
   } catch {
     res.status(500).json({ error: 'Errore lettura segmentation review list' });
   }
