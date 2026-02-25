@@ -178,6 +178,7 @@ function AdminDashboard({ user }) {
   const [segShowRaw, setSegShowRaw] = useState(false);
   const [segSaving, setSegSaving] = useState(false);
   const [segClassFilter, setSegClassFilter] = useState('ALL');
+  const segListRef = useRef(null);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -804,6 +805,42 @@ function AdminDashboard({ user }) {
     .map(({ idx }) => idx);
 
   useEffect(() => {
+    if (!filteredSegIndices.length) return;
+    if (!filteredSegIndices.includes(segSelectedPoly)) {
+      setSegSelectedPoly(filteredSegIndices[0]);
+    }
+  }, [segClassFilter, segPolys.length]);
+
+  useEffect(() => {
+    const el = segListRef.current?.querySelector?.(`[data-seg-poly-idx="${segSelectedPoly}"]`);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }, [segSelectedPoly, segClassFilter]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      const t = e.target;
+      const tag = t?.tagName?.toLowerCase?.();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || t?.isContentEditable) return;
+      if (!segItems.length || !filteredSegIndices.length) return;
+
+      const curPos = filteredSegIndices.indexOf(segSelectedPoly);
+      const pos = curPos >= 0 ? curPos : 0;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextPos = Math.min(filteredSegIndices.length - 1, pos + 1);
+        setSegSelectedPoly(filteredSegIndices[nextPos]);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevPos = Math.max(0, pos - 1);
+        setSegSelectedPoly(filteredSegIndices[prevPos]);
+      }
+    };
+    window.addEventListener('keydown', onKey, { passive: false });
+    return () => window.removeEventListener('keydown', onKey);
+  }, [segItems.length, filteredSegIndices, segSelectedPoly]);
+
+  useEffect(() => {
     return () => {
       if (segImageUrl && segImageUrl.startsWith('blob:')) URL.revokeObjectURL(segImageUrl);
     };
@@ -1216,11 +1253,12 @@ function AdminDashboard({ user }) {
                 </select>
                 <span className="text-gray-600">{filteredSegIndices.length}/{segPolys.length}</span>
               </div>
-              <div className="border rounded bg-white p-2 max-h-[220px] overflow-auto text-xs space-y-1">
+              <div ref={segListRef} className="border rounded bg-white p-2 max-h-[220px] overflow-auto text-xs space-y-1">
                 {filteredSegIndices.map((idx) => {
                   const poly = segPolys[idx];
                   return (
                     <button
+                      data-seg-poly-idx={idx}
                       key={`poly-row-${idx}`}
                       onClick={() => setSegSelectedPoly(idx)}
                       className={`w-full text-left px-2 py-1 rounded ${idx === segSelectedPoly ? 'bg-indigo-100 border border-indigo-300' : 'bg-gray-50 border border-transparent'}`}
