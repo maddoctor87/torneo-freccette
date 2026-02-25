@@ -6,6 +6,12 @@ const API_BASE = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}
 const BOARD_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const BOARD_IMAGE_URL = `${import.meta.env.BASE_URL}dartboard-virtual.jpg`;
 const ARUCO_BASE_URL = `${import.meta.env.BASE_URL}aruco`;
+const AUTO_GEOM_FROM_N13 = {
+  centerX: 0.4938,
+  centerY: 0.5220,
+  angleOffsetDeg: 101.46,
+  angleScale: 1,
+};
 const CORRECTION_DETAILS = [
   'borderline',
   'vicino filo',
@@ -617,6 +623,17 @@ function AdminDashboard({ user }) {
 
   const handleBoardMouseLeave = () => setLabHover(null);
 
+  const applyAutoGeometryFromN13 = () => {
+    setLabRings((r) => ({
+      ...r,
+      centerX: AUTO_GEOM_FROM_N13.centerX,
+      centerY: AUTO_GEOM_FROM_N13.centerY,
+      angleOffsetDeg: AUTO_GEOM_FROM_N13.angleOffsetDeg,
+      angleScale: AUTO_GEOM_FROM_N13.angleScale,
+    }));
+    setLabInfo('Geometria adattata da N13 (frame 24/02): center+angolo aggiornati');
+  };
+
   const handleLabSaveCorrection = async () => {
     if (!labLastFrame) return setLabError('Nessun frame da correggere. Fai prima Rileva YOLO.');
     if (!labExpected.trim()) return setLabError('Inserisci Atteso prima di salvare la correzione.');
@@ -1053,6 +1070,7 @@ function AdminDashboard({ user }) {
           <button onClick={handleLabSaveCorrect} disabled={!labDetection?.found || labBusy} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento corretto</button>
           <button onClick={() => setLabCorrectionMode(true)} disabled={!labDetection?.found} className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-2 rounded disabled:opacity-50">Rilevamento sbagliato</button>
           <button onClick={() => setLabShowCalibration(v => !v)} className="bg-slate-700 hover:bg-slate-800 text-white px-3 py-2 rounded">{labShowCalibration ? 'Nascondi calibrazione' : 'Calibrazione'}</button>
+          <button onClick={applyAutoGeometryFromN13} className="bg-teal-700 hover:bg-teal-800 text-white px-3 py-2 rounded">Auto-geom da N13</button>
           {labPendingTurnReset && (
             <button onClick={resetLabTurn} className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded">Conferma e reset turno</button>
           )}
@@ -1174,7 +1192,7 @@ function AdminDashboard({ user }) {
                   <label>Center Y</label>
                   <input type="range" min="0.300" max="0.700" step="0.002" value={labRings.centerY ?? 0.5} onChange={(e)=>setLabRings((r)=>({...r,centerY:Number(e.target.value)}))} className="col-span-2" />
                   <label>Angle offset</label>
-                  <input type="range" min="-30" max="30" step="0.2" value={labRings.angleOffsetDeg ?? 0} onChange={(e)=>setLabRings((r)=>({...r,angleOffsetDeg:Number(e.target.value)}))} className="col-span-2" />
+                  <input type="range" min="-180" max="180" step="0.5" value={labRings.angleOffsetDeg ?? 0} onChange={(e)=>setLabRings((r)=>({...r,angleOffsetDeg:Number(e.target.value)}))} className="col-span-2" />
                   <label>Angle scale</label>
                   <input type="range" min="0.85" max="1.15" step="0.001" value={labRings.angleScale ?? 1} onChange={(e)=>setLabRings((r)=>({...r,angleScale:Number(e.target.value)}))} className="col-span-2" />
                   <label>D outer</label>
