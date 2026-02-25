@@ -351,6 +351,22 @@ router.put('/admin/autoscore/review-item/:date/:id', authenticateToken, (req, re
 // Segmentation dataset review
 const SEG_REVIEW_DIR = process.env.SEG_REVIEW_DIR || path.resolve(process.cwd(), 'segmentation-review/board-seg-v1-clean/data');
 const VALID_SPLITS = new Set(['train', 'valid', 'test']);
+const SEG_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+
+const resolveLocalSegImagePath = (split, id) => {
+  const base = path.resolve(SEG_REVIEW_DIR);
+  for (const ext of SEG_IMAGE_EXTS) {
+    const p = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}${ext}`);
+    if (!p.startsWith(base)) continue;
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+};
+
+const resolveRemoteSegImageUrls = (split, id) => {
+  const remoteBase = (process.env.SEG_REVIEW_REMOTE_BASE_URL || 'http://100.122.195.67:8777').replace(/\/$/, '');
+  return SEG_IMAGE_EXTS.map((ext) => `${remoteBase}/${split}/images/${encodeURIComponent(id)}${ext}`);
+};
 
 router.get('/admin/seg-review/list', authenticateToken, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
@@ -374,15 +390,13 @@ router.get('/admin/seg-review/item/:split/:id', authenticateToken, (req, res) =>
   const { split, id } = req.params;
   if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
   const lblPath = path.resolve(SEG_REVIEW_DIR, split, 'labels', `${id}.txt`);
-  const imgPath = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}.jpg`);
   if (!lblPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
   if (!fs.existsSync(lblPath)) return res.status(404).json({ error: 'Label non trovata' });
   try {
     const labelText = fs.readFileSync(lblPath, 'utf8');
-    const hasImage = fs.existsSync(imgPath);
-    const remoteBase = process.env.SEG_REVIEW_REMOTE_BASE_URL || 'http://100.122.195.67:8777';
-    const remoteImageUrl = `${remoteBase.replace(/\/$/, '')}/${split}/images/${encodeURIComponent(id)}.jpg`;
-    res.json({ split, id, labelText, hasImage, remoteImageUrl });
+    const localImagePath = resolveLocalSegImagePath(split, id);
+    const hasImage = !!localImagePath;
+    res.json({ split, id, labelText, hasImage });
   } catch {
     res.status(500).json({ error: 'Errore lettura item' });
   }
@@ -408,18 +422,20 @@ router.get('/admin/seg-review/image/:split/:id', authenticateToken, async (req, 
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Accesso negato' });
   const { split, id } = req.params;
   if (!VALID_SPLITS.has(split) || !/^[a-zA-Z0-9._\-]+$/.test(id)) return res.status(400).json({ error: 'Parametri non validi' });
-  const imgPath = path.resolve(SEG_REVIEW_DIR, split, 'images', `${id}.jpg`);
-  if (!imgPath.startsWith(path.resolve(SEG_REVIEW_DIR))) return res.status(400).json({ error: 'Path non valido' });
-  if (fs.existsSync(imgPath)) return res.sendFile(imgPath);
+
+  const localPath = resolveLocalSegImagePath(split, id);
+  if (localPath) return res.sendFile(localPath);
 
   try {
-    const remoteBase = process.env.SEG_REVIEW_REMOTE_BASE_URL || 'http://100.122.195.67:8777';
-    const remoteUrl = `${remoteBase.replace(/\/$/, '')}/${split}/images/${encodeURIComponent(id)}.jpg`;
-    const r = await fetch(remoteUrl);
-    if (!r.ok) return res.status(404).json({ error: 'Immagine non trovata' });
-    const buf = Buffer.from(await r.arrayBuffer());
-    res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
-    return res.send(buf);
+    const candidates = resolveRemoteSegImageUrls(split, id);
+    for (const remoteUrl of candidates) {
+      const r = await fetch(remoteUrl);
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+      return res.send(buf);
+    }
+    return res.status(404).json({ error: 'Immagine non trovata' });
   } catch {
     return res.status(500).json({ error: 'Errore fetch immagine remota' });
   }
