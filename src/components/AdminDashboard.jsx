@@ -22,6 +22,8 @@ const SEG_CLASS_OPTIONS = [
   { id: 8, name: 'N8' }, { id: 9, name: 'N14' }, { id: 10, name: 'SINGLE_INNER' }, { id: 11, name: 'SINGLE_OUTER' },
   { id: 12, name: 'N7' }, { id: 13, name: 'N10' }, { id: 14, name: 'TD_RING' }, { id: 15, name: 'N2' },
 ];
+const SEG_NUMERIC_CLASS_OPTIONS = SEG_CLASS_OPTIONS.filter((c) => /^N\d+$/.test(c.name));
+const SEG_NUMERIC_CLASS_IDS = new Set(SEG_NUMERIC_CLASS_OPTIONS.map((c) => c.id));
 
 const parseSegPolygons = (labelText = '') => {
   const lines = String(labelText).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -151,6 +153,7 @@ function AdminDashboard({ user }) {
   const [segPolys, setSegPolys] = useState([]);
   const [segSelectedPoly, setSegSelectedPoly] = useState(0);
   const [segShowRaw, setSegShowRaw] = useState(false);
+  const [segBulkNumberClassId, setSegBulkNumberClassId] = useState(SEG_NUMERIC_CLASS_OPTIONS[0]?.id ?? 0);
   const [labRings, setLabRings] = useState(() => {
     try {
       const raw = localStorage.getItem('yoloLabRingsV1');
@@ -763,6 +766,12 @@ function AdminDashboard({ user }) {
     setSegPolys((prev) => prev.map((p, i) => i === segSelectedPoly ? { ...p, cls: Number(cls) } : p));
   };
 
+  const applyNumberToAllNumericPolys = () => {
+    const target = Number(segBulkNumberClassId);
+    setSegPolys((prev) => prev.map((p) => (SEG_NUMERIC_CLASS_IDS.has(Number(p.cls)) ? { ...p, cls: target } : p)));
+    setLabInfo(`Applicato ${SEG_CLASS_OPTIONS.find((c) => c.id === target)?.name || target} a tutti i box numerici`);
+  };
+
   useEffect(() => {
     return () => {
       if (segImageUrl && segImageUrl.startsWith('blob:')) URL.revokeObjectURL(segImageUrl);
@@ -1190,6 +1199,16 @@ function AdminDashboard({ user }) {
                   </select>
                 </div>
               )}
+
+              <div className="mt-2 flex items-center gap-2 text-sm">
+                <span>Applica numero a tutti i box numerici:</span>
+                <select value={segBulkNumberClassId} onChange={(e) => setSegBulkNumberClassId(Number(e.target.value))} className="border rounded px-2 py-1">
+                  {SEG_NUMERIC_CLASS_OPTIONS.map((c) => (
+                    <option key={`bulk-num-${c.id}`} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <button onClick={applyNumberToAllNumericPolys} className="px-3 py-1 rounded bg-amber-600 text-white">Applica</button>
+              </div>
 
               <div className="mt-3">
                 <button onClick={() => setSegShowRaw((v) => !v)} className="px-3 py-2 rounded bg-slate-700 text-white text-xs">
