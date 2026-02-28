@@ -698,7 +698,11 @@ function Dashboard({ user }) {
               const isParticipant = isPlayer1 || isPlayer2 || players.includes(user.nickname);
               const hasSlots = typeof match.maxPlayers === 'number' ? playersCount < match.maxPlayers : false;
               const canSubscribe = !isCreator && !isParticipant && hasSlots && status === 'postata_in_attesa';
-              const roleForEnter = (isCreator || isPlayer1) ? 'player1' : (isPlayer2 ? 'player2' : 'spettatore');
+              const myPlayerIndex = players.findIndex(p => p === user.nickname);
+              const roleForEnter =
+                (isCreator || isPlayer1 || myPlayerIndex === 0)
+                  ? 'player1'
+                  : ((isPlayer2 || myPlayerIndex === 1) ? 'player2' : 'spettatore');
               const orderedPlayers = [];
               if (playerRoles.player1) orderedPlayers.push(playerRoles.player1);
               if (playerRoles.player2 && playerRoles.player2 !== playerRoles.player1) orderedPlayers.push(playerRoles.player2);

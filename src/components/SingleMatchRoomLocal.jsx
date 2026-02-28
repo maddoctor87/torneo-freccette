@@ -18,6 +18,11 @@ import {
 const SIGNALING_URL = getSignalingUrl();
 const STUN_SERVERS = getIceServers();
 const ICE_POLICY = getIcePolicy();
+const WAN_VIDEO_DEFAULT_WIDTH = 640;
+const WAN_VIDEO_DEFAULT_HEIGHT = 360;
+const WAN_VIDEO_DEFAULT_FPS = 15;
+const WAN_VIDEO_MAX_BITRATE = 400000;
+const WAN_AUDIO_MAX_BITRATE = 32000;
 import checkoutTable from '../data/checkoutTable.json';
 
 export default function SingleMatchRoomLocal({ user }) {
@@ -67,7 +72,8 @@ export default function SingleMatchRoomLocal({ user }) {
   const [localStream, setLocalStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({}); // { peerId: { stream, nickname } }
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [audioOutputEnabled, setAudioOutputEnabled] = useState(true);
+  // Start muted to avoid browser autoplay blocking remote video streams.
+  const [audioOutputEnabled, setAudioOutputEnabled] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(true);
   const [videoResolution, setVideoResolution] = useState('');
   const [videoFps, setVideoFps] = useState('');
@@ -447,6 +453,27 @@ export default function SingleMatchRoomLocal({ user }) {
     fetchUserDevices();
   }, [isLocal]);
 
+  const tuneSenderForWan = (sender, kind) => {
+    if (!sender || !sender.getParameters || !sender.setParameters) return;
+    try {
+      const params = sender.getParameters() || {};
+      if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      if (kind === 'video') {
+        params.encodings[0].maxBitrate = WAN_VIDEO_MAX_BITRATE;
+        params.encodings[0].maxFramerate = WAN_VIDEO_DEFAULT_FPS;
+      } else if (kind === 'audio') {
+        params.encodings[0].maxBitrate = WAN_AUDIO_MAX_BITRATE;
+      } else {
+        return;
+      }
+      Promise.resolve(sender.setParameters(params)).catch(() => {});
+    } catch {
+      // ignore unsupported sender parameter tuning
+    }
+  };
+
   const startLocalMedia = async () => {
     if (isLocal) return;
     const attachLocalStream = (stream) => {
@@ -459,23 +486,33 @@ export default function SingleMatchRoomLocal({ user }) {
     };
     const buildConstraints = (usePreferredDevices) => {
       const resolution = {};
+      const fpsNum = Number(videoFps);
       if (videoResolution && videoResolution.includes('x')) {
         const [w, h] = videoResolution.split('x').map(Number);
         if (w && h) {
           resolution.width = { ideal: w };
           resolution.height = { ideal: h };
         }
+      } else {
+        resolution.width = { ideal: WAN_VIDEO_DEFAULT_WIDTH };
+        resolution.height = { ideal: WAN_VIDEO_DEFAULT_HEIGHT };
       }
-      if (videoFps) {
-        const fpsNum = Number(videoFps);
-        if (!Number.isNaN(fpsNum) && fpsNum > 0) resolution.frameRate = { ideal: fpsNum };
-      }
+      resolution.frameRate = {
+        ideal: (!Number.isNaN(fpsNum) && fpsNum > 0) ? fpsNum : WAN_VIDEO_DEFAULT_FPS,
+        max: (!Number.isNaN(fpsNum) && fpsNum > 0) ? fpsNum : WAN_VIDEO_DEFAULT_FPS
+      };
       const useSpecific = !!usePreferredDevices;
+      const audioConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      };
+      if (useSpecific && selectedMic) audioConstraints.deviceId = selectedMic;
+      const videoConstraints = { ...resolution };
+      if (useSpecific && selectedCam) videoConstraints.deviceId = selectedCam;
       return {
-        audio: useSpecific && selectedMic ? { deviceId: selectedMic } : true,
-        video: useSpecific && selectedCam
-          ? { deviceId: selectedCam, ...resolution }
-          : (Object.keys(resolution).length ? resolution : true)
+        audio: audioConstraints,
+        video: videoConstraints
       };
     };
     try {
@@ -521,11 +558,14 @@ export default function SingleMatchRoomLocal({ user }) {
 
   useEffect(() => {
     if (isLocal) return;
-    if ((currentRole === 'player1' || currentRole === 'player2') && !localStream) {
+    const isAssignedPlayer =
+      (currentRole === 'player1' || currentRole === 'player2') ||
+      (effectiveNickname && players.includes(effectiveNickname));
+    if (isAssignedPlayer && !localStream) {
       startLocalMedia();
     }
     // eslint-disable-next-line
-  }, [currentRole, isLocal]);
+  }, [currentRole, isLocal, effectiveNickname, players, localStream]);
 
   // Applica abilitazioni e sostituisce le tracce sui peer quando cambia lo stream o i flag AV
   useEffect(() => {
@@ -545,11 +585,13 @@ export default function SingleMatchRoomLocal({ user }) {
         const kind = sender?.track?.kind;
         if (kind === 'audio') {
           hasAudioSender = true;
+          tuneSenderForWan(sender, 'audio');
           if (audioTrack && sender.replaceTrack) {
             try { sender.replaceTrack(audioTrack); } catch { /* ignore */ }
           }
         } else if (kind === 'video') {
           hasVideoSender = true;
+          tuneSenderForWan(sender, 'video');
           if (videoTrack && sender.replaceTrack) {
             try { sender.replaceTrack(videoTrack); } catch { /* ignore */ }
           }
@@ -557,13 +599,15 @@ export default function SingleMatchRoomLocal({ user }) {
       });
       if (!hasAudioSender && audioTrack && pc.addTrack) {
         try {
-          pc.addTrack(audioTrack, localStream);
+          const sender = pc.addTrack(audioTrack, localStream);
+          tuneSenderForWan(sender, 'audio');
           needsOffer = true;
         } catch { /* ignore */ }
       }
       if (!hasVideoSender && videoTrack && pc.addTrack) {
         try {
-          pc.addTrack(videoTrack, localStream);
+          const sender = pc.addTrack(videoTrack, localStream);
+          tuneSenderForWan(sender, 'video');
           needsOffer = true;
         } catch { /* ignore */ }
       }
@@ -691,7 +735,10 @@ export default function SingleMatchRoomLocal({ user }) {
       const stream = localStreamRef.current;
       if (stream) {
         stream.getTracks().forEach(track => {
-          try { pc.addTrack(track, stream); } catch { /* ignore */ }
+          try {
+            const sender = pc.addTrack(track, stream);
+            tuneSenderForWan(sender, track.kind);
+          } catch { /* ignore */ }
         });
       }
       pc.ontrack = (event) => {
@@ -720,6 +767,12 @@ export default function SingleMatchRoomLocal({ user }) {
     const handlePeerJoinedAV = async ({ id: peerId, nickname: nick }) => {
       if (peerId === socket.id) return;
       if (nick) peerNicknamesRef.current[peerId] = nick;
+      const existingPc = peers[peerId];
+      if (existingPc && !isPeerClosed(existingPc)) return;
+      if (existingPc && isPeerClosed(existingPc)) {
+        try { existingPc.close(); } catch { /* ignore */ }
+        delete peers[peerId];
+      }
       const pc = createPeerConnection(peerId);
       if (!shouldOffer(peerId)) return;
       try {
@@ -928,6 +981,7 @@ export default function SingleMatchRoomLocal({ user }) {
     };
     const handleScoreRejected = ({ message }) => {
       if (message) setScoreError(message);
+      if (roomName) socket.emit('request-state', { room: roomName });
     };
     const handleTurnUndo = ({ currentTurn: t, scores: s, turns }) => {
       if (s) setScores(s);
@@ -1955,6 +2009,9 @@ function LayoutBeta00({
   }, [players, turnHistory]);
 
   const computeStats = (player) => statsByPlayer[player] || { avg: null, first9Avg: null };
+  const SLOW_SYNC_MESSAGE = 'Rete lenta: sincronizzazione lancio in corso...';
+  const ACK_SLOW_TIMEOUT_MS = 3500;
+  const ACK_REQUIRED_THROWS = 3;
 
   const addThrow = (player, value) => {
     const now = Date.now();
@@ -1987,62 +2044,68 @@ function LayoutBeta00({
       appliedScore = applied;
       nextThrows = nextArr;
       previousThrows = arr;
-      // Segna subito il punteggio senza passare il turno
-      socket.emit('score-update', {
+      const shouldWaitAck = nextArr.length >= ACK_REQUIRED_THROWS;
+      const payload = {
         room: roomName,
         player,
         scored: applied,
         throws: [{ score: applied, multiplier: appliedMultiplier, clientThrowId: throwId }],
         nextTurn: turnIdx,
         stayOnTurn: true
-      }, (ack) => {
-        const ackTimers = turnAccumRef.current.__ackTimers;
-        const timerId = ackTimers instanceof Map ? ackTimers.get(throwId) : null;
-        if (timerId) {
-          window.clearTimeout(timerId);
-          ackTimers.delete(throwId);
-        }
-        if (!ack || ack.ok === false) {
-          const restoreThrows = previousThrows || [];
-          const restoreTotal = restoreThrows.reduce((sum, t) => {
-            const val = typeof t === 'object' ? Number(t?.score ?? 0) : Number(t);
-            return sum + (Number.isFinite(val) ? val : 0);
-          }, 0);
-          setMessage(ack?.error || 'Lancio non confermato dal server.');
-          setTurnThrows(prev => ({ ...prev, [player]: restoreThrows }));
-          setLastThrows(prev => ({ ...prev, [player]: restoreThrows }));
-          setLastScores(prev => ({ ...prev, [player]: restoreTotal }));
-          turnAccumRef.current[player] = restoreTotal;
-          setLocalScores(prev => ({ ...prev, [player]: previousScore }));
-          if (Number.isFinite(ack?.currentTurn)) {
+      };
+      if (!shouldWaitAck) {
+        socket.emit('score-update', payload);
+      } else {
+        socket.emit('score-update', payload, (ack) => {
+          const ackTimers = turnAccumRef.current.__ackTimers;
+          const timerId = ackTimers instanceof Map ? ackTimers.get(throwId) : null;
+          if (timerId) {
+            window.clearTimeout(timerId);
+            ackTimers.delete(throwId);
+          }
+          setMessage(prev => (prev === SLOW_SYNC_MESSAGE ? '' : prev));
+          if (!ack || ack.ok === false) {
+            const restoreThrows = previousThrows || [];
+            const restoreTotal = restoreThrows.reduce((sum, t) => {
+              const val = typeof t === 'object' ? Number(t?.score ?? 0) : Number(t);
+              return sum + (Number.isFinite(val) ? val : 0);
+            }, 0);
+            setMessage(ack?.error || 'Lancio non confermato dal server.');
+            setTurnThrows(prev => ({ ...prev, [player]: restoreThrows }));
+            setLastThrows(prev => ({ ...prev, [player]: restoreThrows }));
+            setLastScores(prev => ({ ...prev, [player]: restoreTotal }));
+            turnAccumRef.current[player] = restoreTotal;
+            setLocalScores(prev => ({ ...prev, [player]: previousScore }));
+            if (Number.isFinite(ack?.currentTurn)) {
+              setTurnIdx(ack.currentTurn);
+              onLocalTurnChange?.(ack.currentTurn);
+            }
+            return;
+          }
+          if (Number.isFinite(ack?.score)) {
+            setLocalScores(prev => ({ ...prev, [player]: ack.score }));
+          }
+          if (ack?.bust) {
+            turnAccumRef.current[player] = 0;
+            setTurnThrows(prev => ({ ...prev, [player]: [] }));
+            setLastThrows(prev => ({ ...prev, [player]: [] }));
+            setLastScores(prev => ({ ...prev, [player]: 0 }));
+          }
+          if (Number.isFinite(ack?.currentTurn) && ack.currentTurn !== currentTurnRef.current) {
             setTurnIdx(ack.currentTurn);
             onLocalTurnChange?.(ack.currentTurn);
           }
-          return;
+        });
+        const ackTimer = window.setTimeout(() => {
+          const ackTimers = turnAccumRef.current.__ackTimers;
+          if (ackTimers instanceof Map) ackTimers.delete(throwId);
+          setMessage(prev => (prev && prev !== SLOW_SYNC_MESSAGE ? prev : SLOW_SYNC_MESSAGE));
+        }, ACK_SLOW_TIMEOUT_MS);
+        if (!(turnAccumRef.current.__ackTimers instanceof Map)) {
+          turnAccumRef.current.__ackTimers = new Map();
         }
-        if (Number.isFinite(ack?.score)) {
-          setLocalScores(prev => ({ ...prev, [player]: ack.score }));
-        }
-        if (ack?.bust) {
-          turnAccumRef.current[player] = 0;
-          setTurnThrows(prev => ({ ...prev, [player]: [] }));
-          setLastThrows(prev => ({ ...prev, [player]: [] }));
-          setLastScores(prev => ({ ...prev, [player]: 0 }));
-        }
-        if (Number.isFinite(ack?.currentTurn) && ack.currentTurn !== currentTurnRef.current) {
-          setTurnIdx(ack.currentTurn);
-          onLocalTurnChange?.(ack.currentTurn);
-        }
-      });
-      const ackTimer = window.setTimeout(() => {
-        const ackTimers = turnAccumRef.current.__ackTimers;
-        if (ackTimers instanceof Map) ackTimers.delete(throwId);
-        setMessage('Rete lenta: sincronizzazione lancio in corso...');
-      }, 600);
-      if (!(turnAccumRef.current.__ackTimers instanceof Map)) {
-        turnAccumRef.current.__ackTimers = new Map();
+        turnAccumRef.current.__ackTimers.set(throwId, ackTimer);
       }
-      turnAccumRef.current.__ackTimers.set(throwId, ackTimer);
       return { ...prev, [player]: nextArr };
     });
     if (didApply) {
