@@ -49,12 +49,19 @@ function isValidRoomId(value) {
 
 // Express per API REST
 const app = express();
+// Dietro nginx: abilita trust proxy per rate-limit/IP reali
+app.set('trust proxy', 1);
 app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(express.json());
 app.use(cookieParser());
+
+// Healthcheck container
+app.get('/healthz', (_req, res) => {
+  res.status(200).json({ ok: true, service: 'darts-signaling' });
+});
 
 const refreshLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

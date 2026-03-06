@@ -47,6 +47,7 @@ const refreshCookieOptions = {
   path: '/',
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
+const isPasswordResetEmailIntegrated = false;
 
 function createAccessToken(user) {
   const payload = {
@@ -161,6 +162,12 @@ router.post('/forgot-password', loginLimiter, [
   body('identifier').optional().isString(),
   body('email').optional().isString(),
 ], (req, res) => {
+  if (process.env.NODE_ENV === 'production' && !isPasswordResetEmailIntegrated) {
+    return res.status(501).json({
+      error: 'Reset password non disponibile: integrazione email non configurata in produzione.'
+    });
+  }
+
   const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
   const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   const identifier = (rawEmail || rawIdentifier || '').trim();

@@ -304,7 +304,7 @@ router.get('/admin/users-advanced', authenticateToken, (req, res) => {
     const usersQuery = `
       SELECT 
         u.id, u.email, u.nickname, u.role, u.profile_photo, u.online,
-        u.created_at, u.last_login_at,
+        NULL as created_at, NULL as last_login_at,
         -- Rating inline
         COALESCE(ur.sr_301, 1500) as sr_301,
         COALESCE(ur.sr_501, 1500) as sr_501,
@@ -318,7 +318,7 @@ router.get('/admin/users-advanced', authenticateToken, (req, res) => {
       FROM users u
       LEFT JOIN user_ratings ur ON u.nickname = ur.nickname
       ${search ? 'WHERE u.nickname LIKE ? OR u.email LIKE ?' : ''}
-      ORDER BY u.created_at DESC
+      ORDER BY u.id DESC
       LIMIT ? OFFSET ?
     `;
 

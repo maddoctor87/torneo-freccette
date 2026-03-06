@@ -17,6 +17,8 @@ import assetsRoutes from './routes/assets.js';
 import trainingRoutes from './routes/training.js';
 
 const app = express();
+// Dietro nginx: abilita trust proxy per rate-limit/IP reali
+app.set('trust proxy', 1);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'https://mad-dev.ddns.net,http://localhost:5173').split(',').map(o => o.trim()).filter(Boolean);
 const corsOptions = {
@@ -36,6 +38,12 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+
+// Healthcheck container
+app.get('/healthz', (_req, res) => {
+  res.status(200).json({ ok: true, service: 'darts-app' });
+});
+
 // Reindirizza la root alla SPA sotto /freccette
 app.get('/', (_req, res) => res.redirect('/freccette'));
 // Serviamo l'app SPA sotto /freccette
@@ -54,6 +62,8 @@ app.use('/freccette', express.static(distDir, {
   }
 }));
 
+app.use(express.text({ type: 'text/plain' }));
+
 app.use('/api', authRoutes);
 app.use('/api', tournamentRoutes);
 app.use('/api', userRoutes);
@@ -61,7 +71,6 @@ app.use('/api', singleMatchesRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', assetsRoutes);
 app.use('/api', trainingRoutes);
-app.use(express.text({ type: 'text/plain' }));
 
 // SPA fallback per qualsiasi percorso sotto /freccette
 app.get('/freccette/*', (req, res) => {

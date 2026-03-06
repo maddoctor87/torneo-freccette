@@ -114,16 +114,58 @@ router.delete('/admin/clean-database', authenticateToken, (req, res) => {
     return res.status(403).json({ error: 'Accesso negato' });
   }
 
-  db.serialize(() => {
-    db.run('DELETE FROM results');
-    db.run('DELETE FROM brackets');
-    db.run('DELETE FROM tournament_players');
-    db.run('DELETE FROM tournaments');
-    db.run('DELETE FROM single_matches');
-    db.run('DELETE FROM single_matches_v2');
-  });
+  const deleteStatements = [
+    'DELETE FROM results',
+    'DELETE FROM brackets',
+    'DELETE FROM tournament_players',
+    'DELETE FROM tournaments',
+    'DELETE FROM single_matches',
+    'DELETE FROM single_matches_v2',
+    'DELETE FROM training_sessions',
+  ];
 
-  res.json({ message: 'Dati tornei e match rimossi (utenti lasciati intatti).' });
+  const rollbackAndRespond = () => {
+    db.run('ROLLBACK', (rollbackErr) => {
+      if (rollbackErr) {
+        console.error('Errore rollback clean-database:', rollbackErr);
+      }
+      return res.status(500).json({ error: 'Errore durante la pulizia del database.' });
+    });
+  };
+
+  db.serialize(() => {
+    db.run('BEGIN IMMEDIATE', (beginErr) => {
+      if (beginErr) {
+        console.error('Errore BEGIN clean-database:', beginErr);
+        return res.status(500).json({ error: 'Errore durante la pulizia del database.' });
+      }
+
+      let idx = 0;
+      const runNextDelete = () => {
+        if (idx >= deleteStatements.length) {
+          return db.run('COMMIT', (commitErr) => {
+            if (commitErr) {
+              console.error('Errore COMMIT clean-database:', commitErr);
+              return rollbackAndRespond();
+            }
+            return res.json({ message: 'Dati tornei e match rimossi (utenti lasciati intatti).' });
+          });
+        }
+
+        const sql = deleteStatements[idx];
+        idx += 1;
+        db.run(sql, (deleteErr) => {
+          if (deleteErr) {
+            console.error(`Errore query clean-database (${sql}):`, deleteErr);
+            return rollbackAndRespond();
+          }
+          return runNextDelete();
+        });
+      };
+
+      return runNextDelete();
+    });
+  });
 });
 
 // Elimina un utente (solo admin)

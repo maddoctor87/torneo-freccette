@@ -202,7 +202,7 @@ export default function SingleMatchRoomLocal({ user }) {
   const lastOverlayStreamRef = useRef(null);
   const lastOverlayNickRef = useRef('');
   const [camFeeds, setCamFeeds] = useState({ local: null, remotes: {} }); // {local: {stream}, remotes: {peerId: {stream, nickname, role}}}
-  const [layoutStyle] = useState('local');
+  const [layoutStyle, setLayoutStyle] = useState('local');
   useEffect(() => {
     localStreamRef.current = localStream || null;
   }, [localStream]);
@@ -1394,6 +1394,17 @@ export default function SingleMatchRoomLocal({ user }) {
       )}
       {matchStarted && (
         <div className="w-full max-w-6xl space-y-3 mb-4">
+          <div className="flex justify-end">
+            <label className="text-sm text-gray-700 mr-2">Layout scoreboard:</label>
+            <select
+              value={layoutStyle}
+              onChange={e => setLayoutStyle(e.target.value)}
+              className="border rounded px-2 py-1 text-sm"
+            >
+              <option value="local">Locale (classico)</option>
+              <option value="lite">Lite Scoring (veloce)</option>
+            </select>
+          </div>
           <LayoutBeta00
             roomName={roomName}
             players={players}
@@ -1846,6 +1857,7 @@ function LayoutBeta00({
   const [lastScoreNotice, setLastScoreNotice] = useState('');
   const [lastScores, setLastScores] = useState({});
   const [lastThrows, setLastThrows] = useState({});
+  const [liteInput, setLiteInput] = useState('');
   const turnAccumRef = useRef({});
   const currentTurnRef = useRef(turnIdx);
 
@@ -2178,6 +2190,155 @@ function LayoutBeta00({
     onLocalTurnChange?.(nextTurn);
     setTurnThrows(prev => ({ ...prev, [player]: [] }));
   };
+
+  const submitLiteTurn = (player, totalStr) => {
+    const total = parseInt(totalStr, 10);
+    if (!Number.isFinite(total) || total < 0 || total > 180) {
+      setMessage('Inserisci un valore tra 0 e 180.');
+      return;
+    }
+    if (!isMyTurn || !canScore || matchEnded) {
+      setMessage('Attendi il tuo turno per segnare.');
+      return;
+    }
+    if (!socket?.connected) {
+      setMessage('Connessione in corso, riprova tra un istante.');
+      try { socket.connect(); } catch { /* ignore */ }
+      return;
+    }
+    const throwId = `${Date.now()}-lite-${Math.random().toString(36).slice(2, 6)}`;
+    setLocalScores(prev => ({ ...prev, [player]: Math.max(0, (prev[player] ?? 0) - total) }));
+    setLastScores(prev => ({ ...prev, [player]: total }));
+    setLastScoreNotice(`${player} ha segnato ${total} nel turno`);
+    setTimeout(() => setLastScoreNotice(''), 4000);
+    turnAccumRef.current[player] = 0;
+    socket.emit('score-update', {
+      room: roomName,
+      player,
+      scored: total,
+      throws: [{ score: total, multiplier: 1, clientThrowId: throwId }],
+    });
+    const nextTurn = players.length > 0 ? (turnIdx + 1) % players.length : 0;
+    setTurnIdx(nextTurn);
+    onLocalTurnChange?.(nextTurn);
+    setLiteInput('');
+    setMessage('');
+  };
+
+  if (layoutVariant === 'lite') {
+    const liteQuickValues = [0, 26, 41, 45, 60, 85, 100, 140, 180];
+    const liteKeypad = (
+      <div className="rounded-xl bg-slate-900 border border-green-700/50 p-4 space-y-3">
+        <div className="text-sm font-semibold text-green-100">Totale turno (0–180)</div>
+        <div className="flex flex-wrap gap-2">
+          {liteQuickValues.map(v => (
+            <button
+              key={v}
+              disabled={!isMyTurn || matchEnded}
+              onClick={() => setLiteInput(String(v))}
+              className="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-sm font-semibold disabled:opacity-40"
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {[1,2,3,4,5,6,7,8,9,'←',0,'OK'].map((k, i) => (
+            <button
+              key={i}
+              disabled={(!isMyTurn || matchEnded) && k !== '←'}
+              onClick={() => {
+                if (k === '←') {
+                  setLiteInput(prev => prev.slice(0, -1));
+                } else if (k === 'OK') {
+                  submitLiteTurn(currentPlayer, liteInput);
+                } else {
+                  setLiteInput(prev => {
+                    const next = prev + String(k);
+                    if (parseInt(next, 10) > 180) return prev;
+                    return next;
+                  });
+                }
+              }}
+              className={`rounded-xl py-3 text-lg font-bold border ${
+                k === 'OK' ? 'bg-green-600 hover:bg-green-500 border-green-400 text-white' :
+                k === '←' ? 'bg-red-800 hover:bg-red-700 border-red-600 text-white' :
+                'bg-slate-700 hover:bg-slate-600 border-slate-600 text-white'
+              } disabled:opacity-40`}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="number"
+            min="0"
+            max="180"
+            value={liteInput}
+            onChange={e => {
+              const val = e.target.value;
+              if (val === '' || (Number(val) >= 0 && Number(val) <= 180)) setLiteInput(val);
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') submitLiteTurn(currentPlayer, liteInput); }}
+            className="flex-1 bg-slate-800 border border-slate-600 text-white text-xl font-bold rounded-lg px-4 py-2 focus:outline-none focus:border-green-500"
+            placeholder="0"
+            disabled={!isMyTurn || matchEnded}
+          />
+          <button
+            disabled={!isMyTurn || matchEnded || liteInput === ''}
+            onClick={() => submitLiteTurn(currentPlayer, liteInput)}
+            className="px-6 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-white font-bold border border-green-400 disabled:opacity-40"
+          >
+            Conferma
+          </button>
+        </div>
+        <button
+          className="w-full px-3 py-2 rounded-lg text-sm font-semibold bg-red-800 hover:bg-red-700 text-white border border-red-600 disabled:opacity-40"
+          disabled={!canUndoTurn}
+          onClick={handleUndo}
+        >
+          Annulla ultimo turno
+        </button>
+      </div>
+    );
+
+    return (
+      <div className="w-full bg-slate-950 text-white rounded-xl shadow-xl p-4 border border-green-800/40 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="text-sm font-semibold text-green-100">Lite Scoring</div>
+          <div className="text-sm text-slate-300">Turno di: <span className="font-bold text-green-400">{currentPlayer || '—'}</span></div>
+          <div className="text-xs text-slate-400">{gameType} · In: {inRuleLabel} · Out: {finishRuleLabel}</div>
+        </div>
+        {suggestion && (
+          <div className="bg-emerald-900/70 border border-emerald-600 text-emerald-100 px-3 py-2 rounded text-sm">
+            Checkout: {suggestion} ({currentRemaining})
+          </div>
+        )}
+        {lastScoreNotice && <div className="bg-blue-900/60 border border-blue-700 text-blue-100 px-3 py-2 rounded text-sm">{lastScoreNotice}</div>}
+        {message && <div className="bg-red-900/60 border border-red-700 text-red-200 px-3 py-2 rounded text-sm">{message}</div>}
+        <div className="grid md:grid-cols-2 gap-3">
+          {players.map(player => {
+            const isTurnCard = player === currentPlayer;
+            const remaining = localScores[player] ?? 0;
+            const legWon = legs?.[player] || 0;
+            return (
+              <div key={player} className={`rounded-xl p-4 border ${isTurnCard ? 'border-green-400 ring-2 ring-green-400/50 bg-slate-800' : 'border-slate-700 bg-slate-900'}`}>
+                <div className="flex justify-between mb-1 text-xs text-slate-300 uppercase">
+                  <span className="font-semibold">{player}</span>
+                  <span>Leg: {legWon}</span>
+                </div>
+                <div className={`text-5xl font-extrabold ${isTurnCard ? 'text-green-400' : 'text-white'}`}>{remaining}</div>
+                <div className="text-xs text-slate-400 mt-1">Ultimo turno: {lastScores[player] ?? '—'}</div>
+              </div>
+            );
+          })}
+        </div>
+        {liteKeypad}
+        <div className="text-center text-xs text-slate-500">Room: {roomName}</div>
+      </div>
+    );
+  }
 
   if (layoutVariant === 'local') {
     const activeThrows = turnThrows[currentPlayer] || [];
