@@ -95,6 +95,10 @@ export default function SingleMatchRoom({ user }) {
   const turnAccumRef = useRef({});
   const currentTurnRef = useRef(turnIdx);
   const inRuleTouchedRef = useRef(false);
+  const roomNameRef = useRef(roomName);
+  roomNameRef.current = roomName;
+  // Eventi di un'altra room (socket condiviso): ignorali se il payload porta l'id room
+  const isOtherRoom = (room) => !!room && room !== roomNameRef.current;
   const pendingCandidatesRef = useRef({});
   const stateRequestedRef = useRef({ room: null, requested: false });
   const isPeerClosed = (pc) => pc && (pc.signalingState === 'closed' || pc.connectionState === 'closed');
@@ -150,7 +154,7 @@ export default function SingleMatchRoom({ user }) {
       const turnTotal = throwsArr.length > 0
         ? throwsArr.reduce((a, b) => a + (typeof b === 'object' ? (Number(b.score) || 0) : (Number(b) || 0)), 0)
         : Number(t.scored) || 0;
-      const dartsInTurn = throwsArr.length > 0 ? throwsArr.length : (turnTotal > 0 ? 3 : 0);
+      const dartsInTurn = throwsArr.some(th => th?.lite) ? 3 : (throwsArr.length > 0 ? throwsArr.length : (turnTotal > 0 ? 3 : 0));
       stats[player].turnTotals.push(turnTotal);
       stats[player].totalScored += turnTotal;
       stats[player].dartsThrown += dartsInTurn;
@@ -349,7 +353,11 @@ export default function SingleMatchRoom({ user }) {
           setGameType(match.game_type || DEFAULT_GAME_TYPE);
           setBestOf(match.best_of || 3);
           setFinishRule(match.finish_rule || DEFAULT_FINISH_RULE);
-          setInRule(match.in_rule || DEFAULT_IN_RULE);
+          // in_rule salvato alla creazione vince sul default del gameType
+          if (match.in_rule) {
+            inRuleTouchedRef.current = true;
+            setInRule(match.in_rule);
+          }
           setStartRule(match.start_rule || DEFAULT_START_RULE);
           setMaxPlayers(match.max_players || 2);
           setPlayMode(match.play_mode || 'online');
@@ -435,6 +443,9 @@ export default function SingleMatchRoom({ user }) {
     socket.emit('request-state', { room: roomName });
     // eslint-disable-next-line
   }, [roomName, currentRole, effectiveNickname, playMode]);
+
+  // Esci dalla room sul server quando si lascia la pagina o si cambia room (socket condiviso)
+  useEffect(() => () => { socket.emit('leave-room', { room: roomName }); }, [roomName]);
 
   // Re-join e resync su reconnect
   useEffect(() => {
@@ -981,7 +992,8 @@ export default function SingleMatchRoom({ user }) {
       setCurrentTurn(typeof incomingTurn === 'number' ? incomingTurn : 0);
       setScoreError('');
     });
-    socket.on('score-update', ({ player, score }) => {
+    socket.on('score-update', ({ room, player, score }) => {
+      if (isOtherRoom(room)) return;
       setScores(prev => ({ ...prev, [player]: score }));
     });
     socket.on('throw-undo', ({ player, score }) => {
@@ -993,7 +1005,8 @@ export default function SingleMatchRoom({ user }) {
       if (!turn?.player) return;
       setTurnHistory(h => [...h, turn]);
     });
-    socket.on('leg-won', ({ winner: legWinner, legs: updatedLegs, scores: resetScores, currentTurn: t }) => {
+    socket.on('leg-won', ({ room, winner: legWinner, legs: updatedLegs, scores: resetScores, currentTurn: t }) => {
+      if (isOtherRoom(room)) return;
       setLegs(updatedLegs || {});
       setScores(resetScores || {});
       turnAccumRef.current = {};
@@ -1001,7 +1014,8 @@ export default function SingleMatchRoom({ user }) {
       setLegWinner(legWinner || '');
       setLegMessage(`Leg vinto da ${legWinner}`);
     });
-    socket.on('match-ended', ({ winner }) => {
+    socket.on('match-ended', ({ room, winner }) => {
+      if (isOtherRoom(room)) return;
       setMatchEnded(true);
       setWinner(winner);
       setLegMessage('');
@@ -1018,7 +1032,8 @@ export default function SingleMatchRoom({ user }) {
   }, []);
 
   useEffect(() => {
-    const handleTurnChange = ({ currentTurn }) => {
+    const handleTurnChange = ({ room, currentTurn }) => {
+      if (isOtherRoom(room)) return;
       const prevIdx = currentTurnRef.current;
       const prevPlayer = players[prevIdx];
       if (prevPlayer) {
@@ -1986,7 +2001,8 @@ function LayoutBeta00({
 
   // Ricevi aggiornamenti dagli altri client
   useEffect(() => {
-    const onScore = ({ player, score, scored, throws, turnThrows, bust }) => {
+    const onScore = ({ room, player, score, scored, throws, turnThrows, bust }) => {
+      if (room && room !== roomName) return;
       setLocalScores(prev => ({ ...prev, [player]: score }));
       const incoming = Array.isArray(turnThrows)
         ? turnThrows
@@ -2035,7 +2051,7 @@ function LayoutBeta00({
       socket.off('score-update', onScore);
       socket.off('throw-undo', onThrowUndo);
     };
-  }, [socket]);
+  }, [socket, roomName]);
 
   useEffect(() => {
     if (!Array.isArray(turnHistory) || turnHistory.length === 0) {
@@ -2296,7 +2312,7 @@ function LayoutBeta00({
       room: roomName,
       player,
       scored: total,
-      throws: [{ score: total, multiplier: 1, clientThrowId: throwId }],
+      throws: [{ score: total, multiplier: 1, clientThrowId: throwId, lite: true }],
     });
     const nextTurn = players.length > 0 ? (turnIdx + 1) % players.length : 0;
     setTurnIdx(nextTurn);

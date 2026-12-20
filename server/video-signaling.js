@@ -546,6 +546,11 @@ function isLocalRoom(state) {
   return mode === 'local';
 }
 
+// Online: identita' = utente autenticato (impostato dal middleware a ogni (ri)connessione)
+function onlineRequester(socket) {
+  return socket.data?.user?.nickname || null;
+}
+
 function hasAssignedReferee(state) {
   return !!state?.playerRoles?.arbitro;
 }
@@ -607,7 +612,8 @@ function finalizeTurn(room, state, options = {}) {
     const player = summary.player;
     const throwsArr = Array.isArray(summary.throws) ? summary.throws : [];
     const turnTotal = Number(summary.scored) || 0;
-    const dartsInTurn = throwsArr.length > 0 ? throwsArr.length : (turnTotal > 0 ? 3 : 0);
+    // Lite = un solo totale per turno: vale 3 freccette
+    const dartsInTurn = throwsArr.some(t => t?.lite) ? 3 : (throwsArr.length > 0 ? throwsArr.length : (turnTotal > 0 ? 3 : 0));
     const mode = (state.settings?.gameType || '').includes('301') ? '301' : '501';
     const prev = state.statsLive[player] || {
       totalPoints: 0,
@@ -798,7 +804,7 @@ function updateUserStatsFromLog(roomState) {
     let darts9 = 0;
     playerTurns.forEach(t => {
       const scored = Number(t.scored) || 0;
-      const darts = Array.isArray(t.throws) && t.throws.length > 0 ? t.throws.length : 3;
+      const darts = Array.isArray(t.throws) && t.throws.length > 0 && !t.throws.some(th => th?.lite) ? t.throws.length : 3;
       totalPoints += scored;
       totalDarts += darts;
       perTurn.push(scored);
@@ -929,7 +935,7 @@ function persistRoomState(room) {
       turnIndex: typeof state.currentTurn === 'number' ? state.currentTurn : 0,
       turnsPlayed: state.log?.turns?.length || 0,
       dartsThrown: state.log?.turns?.reduce((sum, t) => {
-        const darts = Array.isArray(t.throws) && t.throws.length > 0 ? t.throws.length : 3;
+        const darts = Array.isArray(t.throws) && t.throws.length > 0 && !t.throws.some(th => th?.lite) ? t.throws.length : 3;
         return sum + darts;
       }, 0) || 0,
       legsPlayed: state.legs ? Object.values(state.legs).reduce((a, b) => a + (b || 0), 0) : 0
@@ -1395,6 +1401,31 @@ io.on('connection', (socket) => {
     registerOnlineSocket(connectedUser.id, socket.id, connectedUser.nickname);
   }
 
+  // Esce dalla stanza corrente del socket (socket condiviso lato client tra le room)
+  const leaveCurrentRoom = () => {
+    const { room, role } = socket.data || {};
+    if (!room) return;
+    socket.leave(room);
+    socket.data = { ...socket.data, room: null, role: null };
+    if (rooms[room]) {
+      // Remove live presence tracking
+      if (rooms[room].connected) {
+        delete rooms[room].connected[socket.id];
+      }
+      // Non rimuovere i player dalla stanza: così un refresh non li fa sparire né cambia l'ordine.
+      if (role === 'spettatore') {
+        rooms[room].spettatori = (rooms[room].spettatori || []).filter(id => id !== socket.id);
+      }
+      persistRoomState(room);
+      emitMatchesUpdate();
+      socket.to(room).emit('peer-left', { id: socket.id, role });
+    }
+  };
+
+  socket.on('leave-room', ({ room } = {}) => {
+    if (normalizeRoomId(room) === socket.data?.room) leaveCurrentRoom();
+  });
+
   // Chat pubblica dashboard
   socket.on('join-dashboard-chat', ({ nickname }) => {
     socket.join('dashboard-chat');
@@ -1454,6 +1485,7 @@ io.on('connection', (socket) => {
       socket.emit('room-error', { error: 'Room non valida.' });
       return;
     }
+    if (socket.data?.room && socket.data.room !== room) leaveCurrentRoom();
     const authUser = socket.data?.user;
     const isPrivilegedRole = role === 'player1' || role === 'player2' || role === 'arbitro';
     if (!rooms[room]) {
@@ -1626,6 +1658,16 @@ io.on('connection', (socket) => {
   });
 
   socket.on('match-settings', ({ room, settings }) => {
+    // Online: solo player1/creatore puo' cambiare le impostazioni
+    if (rooms[room] && !isLocalRoom(rooms[room])) {
+      const owner = rooms[room].creator || rooms[room].playerRoles?.player1;
+      if (owner && onlineRequester(socket) !== owner) {
+        socket.emit('settings-rejected', { message: 'Solo il creatore puo modificare le impostazioni.' });
+        // riallinea il client che ha tentato la modifica
+        if (rooms[room].settings) socket.emit('match-settings', { settings: rooms[room].settings });
+        return;
+      }
+    }
     if (!rooms[room]) rooms[room] = { players: [], spettatori: [] };
     rooms[room].settings = settings;
     if (settings?.playMode) {
@@ -1675,6 +1717,17 @@ io.on('connection', (socket) => {
         const refereePresent = !!refNick && Object.values(connected).some((c) => c && c.role === 'arbitro' && c.nickname === refNick);
         if (!p1 || !p2 || !refereePresent) {
           socket.emit('start-rejected', { message: 'On-site: partita non avviabile finche non sono presenti Player1, Player2 e Arbitro.' });
+          return;
+        }
+      }
+      if (!isLocalRoom(roomState)) {
+        const owner = roomState.creator || roomState.playerRoles?.player1;
+        if (!owner || onlineRequester(socket) !== owner) {
+          socket.emit('start-rejected', { message: 'Solo il creatore puo avviare la partita.' });
+          return;
+        }
+        if (roomState.matchStarted && !roomState.matchEnded) {
+          socket.emit('start-rejected', { message: 'Partita gia avviata.' });
           return;
         }
       }
@@ -1780,6 +1833,10 @@ io.on('connection', (socket) => {
           return;
         }
       }
+    } else if (onlineRequester(socket) !== player) {
+      socket.emit('score-rejected', { message: 'Puoi segnare solo per te stesso.', currentTurn: roomState.currentTurn });
+      respond({ ok: false, error: 'Puoi segnare solo per te stesso.', currentTurn: roomState.currentTurn });
+      return;
     }
 
     const orderedPlayers = normalizePlayers(roomState);
@@ -1817,7 +1874,9 @@ io.on('connection', (socket) => {
     const targetLegs = Math.ceil((roomState.settings?.bestOf || 1) / 2);
     const startScore = getStartScore(roomState.settings?.gameType);
 
-    const isDouble = isDoubleThrow(throwObj, rawScore);
+    // Lite: il giocatore inserisce il totale gia' rispettando le regole, quindi vale come doppio (in/out)
+    const isLite = throwObj?.lite === true;
+    const isDouble = (isLite && rawScore > 0) || isDoubleThrow(throwObj, rawScore);
     let effectiveScore = rawScore;
     if (inRule === 'double-in' && !roomState.inState[player]) {
       if (isDouble) {
@@ -1830,7 +1889,8 @@ io.on('connection', (socket) => {
     const entry = {
       score: effectiveScore,
       multiplier: Number.isFinite(Number(throwObj?.multiplier)) ? Number(throwObj.multiplier) : 1,
-      clientThrowId: typeof throwObj?.clientThrowId === 'string' ? throwObj.clientThrowId : undefined
+      clientThrowId: typeof throwObj?.clientThrowId === 'string' ? throwObj.clientThrowId : undefined,
+      lite: isLite || undefined
     };
     buffer.throws.push(entry);
     buffer.scoredSoFar += effectiveScore;
@@ -1867,7 +1927,7 @@ io.on('connection', (socket) => {
       roomState.currentTurn = computedNextTurn;
       roomState.turnBuffer = null;
       roomState.turnStartTime = Date.now();
-      io.to(room).emit('turn-change', { currentTurn: computedNextTurn });
+      io.to(room).emit('turn-change', { room, currentTurn: computedNextTurn });
     };
 
     if (bust) {
@@ -1877,7 +1937,7 @@ io.on('connection', (socket) => {
       const bustedThrows = buffer.throws.map(t => ({ ...t, score: 0 }));
       finalizeTurn(room, roomState, { overrideScored: 0, overrideThrows: bustedThrows, overrideRemaining: resetScore });
       roomState.turnBuffer = null;
-      io.to(room).emit('score-update', { player, score: resetScore, scored: 0, throws: [], turnThrows: [], bust: true });
+      io.to(room).emit('score-update', { room, player, score: resetScore, scored: 0, throws: [], turnThrows: [], bust: true });
       if (bustMessage) {
         socket.emit('score-rejected', { message: bustMessage, currentTurn: roomState.currentTurn });
       }
@@ -1896,6 +1956,7 @@ io.on('connection', (socket) => {
 
     roomState.scores[player] = newScore;
     io.to(room).emit('score-update', {
+      room,
       player,
       score: newScore,
       scored: effectiveScore,
@@ -1914,7 +1975,8 @@ io.on('connection', (socket) => {
         roomState.matchEnded = true;
         roomState.winner = player;
         const mode = (roomState.settings?.gameType || '').includes('301') ? '301' : '501';
-        const perPlayerStats = updateUserStatsFromLog(roomState) || {};
+        const isLocalMatch = isLocalRoom(roomState);
+        const perPlayerStats = (!isLocalMatch && updateUserStatsFromLog(roomState)) || {};
         if (!roomState.isTournamentMatch) {
           const idx = publishedMatches.findIndex(m => m.id === room || m.roomName === room);
           if (idx !== -1) publishedMatches.splice(idx, 1);
@@ -1942,12 +2004,12 @@ io.on('connection', (socket) => {
           persistLog(room);
         }
         removeAvFile(room);
-        io.to(room).emit('match-ended', { winner: player, legs: roomState.legs, startRule: roomState.settings?.startRule, startWinner: roomState.settings?.startWinner || null });
+        io.to(room).emit('match-ended', { room, winner: player, legs: roomState.legs, startRule: roomState.settings?.startRule, startWinner: roomState.settings?.startWinner || null });
         emitMatchesUpdate();
         const bestOf = Number(roomState.settings?.bestOf) || 3;
         const legs = roomState.legs || {};
         const players = roomState.players || [];
-        if (players.length >= 2) {
+        if (!isLocalMatch && players.length >= 2) {
           const a = players[0];
           const b = players[1];
           const legsA = legs[a] || 0;
@@ -1988,6 +2050,7 @@ io.on('connection', (socket) => {
       roomState.turnStartTime = now;
       roomState.turnBuffer = null;
       io.to(room).emit('leg-won', {
+        room,
         winner: player,
         legs: roomState.legs,
         scores: roomState.scores,
@@ -2046,8 +2109,7 @@ io.on('connection', (socket) => {
         }
       }
     } else {
-      // Online behaviour (unchanged)
-      const requester = player || socket.data?.nickname;
+      const requester = onlineRequester(socket);
       if (!currentPlayer || requester !== currentPlayer) {
         socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
         return;
@@ -2074,7 +2136,7 @@ io.on('connection', (socket) => {
     if (inRule === 'double-in' && !buffer.openedAtStart) {
       const stillOpened = buffer.throws.some(t => {
         const scoreVal = Number(t?.score ?? 0);
-        return scoreVal > 0 && isDoubleThrow(t, scoreVal);
+        return scoreVal > 0 && (t?.lite || isDoubleThrow(t, scoreVal));
       });
       state.inState = state.inState || {};
       state.inState[currentPlayer] = !!stillOpened;
@@ -2108,6 +2170,12 @@ io.on('connection', (socket) => {
           return;
         }
       }
+    } else {
+      const currentPlayer = normalizePlayers(state)?.[state.currentTurn];
+      if (!currentPlayer || onlineRequester(socket) !== currentPlayer) {
+        socket.emit('turn-rejected', { message: 'Non è il tuo turno.' });
+        return;
+      }
     }
 
     const orderedPlayers = normalizePlayers(state);
@@ -2125,7 +2193,7 @@ io.on('connection', (socket) => {
     state.currentTurn = nextTurn;
     state.turnStartTime = Date.now();
     persistRoomState(room);
-    io.to(room).emit('turn-change', { currentTurn: nextTurn });
+    io.to(room).emit('turn-change', { room, currentTurn: nextTurn });
   });
 
   socket.on('undo-turn', ({ room }) => {
@@ -2148,6 +2216,12 @@ io.on('connection', (socket) => {
           socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
           return;
         }
+      }
+    } else {
+      const currentPlayer = normalizePlayers(state)?.[state.currentTurn];
+      if (!currentPlayer || onlineRequester(socket) !== currentPlayer) {
+        socket.emit('undo-rejected', { message: 'Non è il tuo turno.' });
+        return;
       }
     }
 
@@ -2288,24 +2362,11 @@ socket.on('signal', ({ room, data }) => {
   });
 
   socket.on('disconnect', () => {
-    const { room, role, nickname } = socket.data || {};
     const userId = socket.data?.user?.id;
     if (userId) {
       unregisterOnlineSocket(userId, socket.id);
     }
-    if (room && rooms[room]) {
-      // Remove live presence tracking
-      if (rooms[room].connected) {
-        delete rooms[room].connected[socket.id];
-      }
-      // Non rimuovere i player dalla stanza: così un refresh non li fa sparire né cambia l'ordine.
-      if (role === 'spettatore') {
-        rooms[room].spettatori = rooms[room].spettatori.filter(id => id !== socket.id);
-      }
-      persistRoomState(room);
-      emitMatchesUpdate();
-      socket.to(room).emit('peer-left', { id: socket.id, role });
-    }
+    leaveCurrentRoom();
   });
 });
 

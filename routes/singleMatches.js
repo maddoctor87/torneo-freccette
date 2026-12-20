@@ -5,7 +5,8 @@ import authenticateToken from '../middlewares/authenticateToken.js';
 import {
   DEFAULT_FINISH_RULE,
   DEFAULT_GAME_TYPE,
-  DEFAULT_START_RULE
+  DEFAULT_START_RULE,
+  getDefaultInRule
 } from '../lib/gameRules.js';
 import { getAllValidStates } from '../lib/matchStatus.js';
 
@@ -40,7 +41,10 @@ db.serialize(() => {
       updated_at TEXT NOT NULL
     )`
   );
+  db.run(`ALTER TABLE ${TABLE} ADD COLUMN in_rule TEXT`, () => {});
 });
+
+const IN_RULES = ['any-in', 'double-in'];
 
 const mapRow = (row) => ({
   ...row,
@@ -57,12 +61,14 @@ router.post('/single-matches', authenticateToken, (req, res) => {
     maxPlayers = 2,
     finishRule = DEFAULT_FINISH_RULE,
     startRule = DEFAULT_START_RULE,
+    inRule,
     settingsConfirmed = true,
     playMode = 'online',
     player1Name = '',
     player2Name = ''
   } = req.body || {};
 
+  const safeInRule = IN_RULES.includes(inRule) ? inRule : getDefaultInRule(gameType);
   const id = uuidv4().slice(0, 8);
   const now = new Date().toISOString();
   const creator = req.user.nickname;
@@ -77,8 +83,8 @@ router.post('/single-matches', authenticateToken, (req, res) => {
   const safeTitle = title ? sanitizeText(title, 120) : `Match di ${creator}`;
 
   db.run(
-    `INSERT INTO ${TABLE} (id, title, creator, game_type, best_of, max_players, finish_rule, start_rule, status, players, settings_confirmed, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${TABLE} (id, title, creator, game_type, best_of, max_players, finish_rule, in_rule, start_rule, status, players, settings_confirmed, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       safeTitle,
@@ -87,6 +93,7 @@ router.post('/single-matches', authenticateToken, (req, res) => {
       Number(bestOf) || 3,
       Number(maxPlayers) || 2,
       finishRule,
+      safeInRule,
       startRule,
       status,
       JSON.stringify(players),
@@ -104,6 +111,7 @@ router.post('/single-matches', authenticateToken, (req, res) => {
         bestOf: Number(bestOf) || 3,
         maxPlayers: Number(maxPlayers) || 2,
         finishRule,
+        inRule: safeInRule,
         startRule,
         status,
         players,
