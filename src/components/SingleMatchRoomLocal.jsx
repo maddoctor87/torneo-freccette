@@ -204,6 +204,10 @@ export default function SingleMatchRoomLocal({ user }) {
   const [overlayNick, setOverlayNick] = useState('');
   const lastMainStreamRef = useRef(null);
   const lastOverlayStreamRef = useRef(null);
+  // Callback ref: il <video> puo' essere (ri)montato dopo che lo stream e' gia' stato scelto (cambio layout
+  // all'avvio, overlay montato condizionalmente): restava nero fino al cambio stream successivo (cambio turno).
+  const attachMainVideo = (el) => { mainVideoRef.current = el; if (el && el.srcObject !== lastMainStreamRef.current) el.srcObject = lastMainStreamRef.current; };
+  const attachOverlayVideo = (el) => { overlayVideoRef.current = el; if (el && el.srcObject !== lastOverlayStreamRef.current) el.srcObject = lastOverlayStreamRef.current; };
   const lastOverlayNickRef = useRef('');
   const [camFeeds, setCamFeeds] = useState({ local: null, remotes: {} }); // {local: {stream}, remotes: {peerId: {stream, nickname, role}}}
   const [layoutStyle, setLayoutStyle] = useState('local');
@@ -1222,7 +1226,7 @@ export default function SingleMatchRoomLocal({ user }) {
         </div>
         <div className={`relative rounded-lg overflow-hidden border-4 ${borderCls} shadow-lg bg-black`} style={{ aspectRatio: '4 / 3' }}>
           <video
-            ref={mainVideoRef}
+            ref={attachMainVideo}
             autoPlay
             playsInline
             muted={!audioOutputEnabled || players[currentTurn] === effectiveNickname}
@@ -1242,7 +1246,7 @@ export default function SingleMatchRoomLocal({ user }) {
             <div className="absolute bottom-3 right-3 w-32 rounded overflow-hidden ring-2 ring-white/70 shadow-lg bg-black" style={{ aspectRatio: '4 / 3' }}>
               {overlayStream ? (
                 <video
-                  ref={overlayVideoRef}
+                  ref={attachOverlayVideo}
                   autoPlay
                   playsInline
                   muted={!audioOutputEnabled || overlayNick === effectiveNickname}
@@ -1974,15 +1978,24 @@ function LayoutBeta00({
     currentTurnRef.current = typeof currentTurn === 'number' ? currentTurn : 0;
   }, [currentTurn]);
 
+  const lastBufferTurnRef = useRef(null);
   // Quando cambia il turno, resetta i lanci salvo buffer server (refresh in corso turno)
   useEffect(() => {
     const player = players[turnIdx];
     if (!player) return;
+    const turnChanged = lastBufferTurnRef.current !== turnIdx;
+    lastBufferTurnRef.current = turnIdx;
     const bufferForPlayer = turnBuffer?.player === player && Array.isArray(turnBuffer?.throws)
       ? turnBuffer.throws
       : null;
-    setTurnThrows(prev => ({ ...prev, [player]: bufferForPlayer || [] }));
-    if (bufferForPlayer && bufferForPlayer.length > 0) {
+    // A snapshot from request-state can be older than the throws already echoed:
+    // within the same turn it may only add throws (undo has its own handler).
+    setTurnThrows(prev => {
+      const cur = prev[player] || [];
+      if (!turnChanged && (!bufferForPlayer || bufferForPlayer.length <= cur.length)) return prev;
+      return { ...prev, [player]: bufferForPlayer || [] };
+    });
+    if (bufferForPlayer && bufferForPlayer.length > 0 && turnChanged) {
       setLastThrows(prev => ({ ...prev, [player]: bufferForPlayer }));
     }
     turnAccumRef.current[player] = turnAccumRef.current[player] || 0;
