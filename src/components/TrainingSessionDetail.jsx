@@ -1883,8 +1883,8 @@ function TrainingSessionDetail() {
               </div>
               <div className="grid md:grid-cols-4 gap-3 text-sm">
                 <div>
-                  <label className="block text-xs text-gray-500 uppercase mb-1">Miss</label>
-                  <input
+                  <label htmlFor="trainingsessiondetail-f1" className="block text-xs text-gray-500 uppercase mb-1">Miss</label>
+                  <input id="trainingsessiondetail-f1"
                     type="number"
                     min={0}
                     value={entry.misses}
@@ -1897,8 +1897,8 @@ function TrainingSessionDetail() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-500 uppercase mb-1">Singoli</label>
-                  <input
+                  <label htmlFor="trainingsessiondetail-f2" className="block text-xs text-gray-500 uppercase mb-1">Singoli</label>
+                  <input id="trainingsessiondetail-f2"
                     type="number"
                     min={0}
                     value={entry.singles}
@@ -1911,8 +1911,8 @@ function TrainingSessionDetail() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-500 uppercase mb-1">Doppi</label>
-                  <input
+                  <label htmlFor="trainingsessiondetail-f3" className="block text-xs text-gray-500 uppercase mb-1">Doppi</label>
+                  <input id="trainingsessiondetail-f3"
                     type="number"
                     min={0}
                     value={entry.doubles}
@@ -1925,8 +1925,8 @@ function TrainingSessionDetail() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-500 uppercase mb-1">Tripli</label>
-                  <input
+                  <label htmlFor="trainingsessiondetail-f4" className="block text-xs text-gray-500 uppercase mb-1">Tripli</label>
+                  <input id="trainingsessiondetail-f4"
                     type="number"
                     min={0}
                     value={entry.triples}

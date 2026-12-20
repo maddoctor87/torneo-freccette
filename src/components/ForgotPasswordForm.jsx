@@ -38,8 +38,8 @@ export default function ForgotPasswordForm() {
     <AuthCard title="Recupera account" error={error}>
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700">Email o nickname</label>
-          <input
+          <label htmlFor="forgotpasswordform-f1" className="block text-sm font-medium text-gray-700">Email o nickname</label>
+          <input id="forgotpasswordform-f1"
             type="text"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}

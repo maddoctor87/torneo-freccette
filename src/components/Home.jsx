@@ -4,8 +4,8 @@ import { isTokenValid } from '../services/AuthService';
 
 function Home() {
   const baseUrl = import.meta.env.BASE_URL?.replace(/\/$/, '') || '';
-  const logoSrc = `${baseUrl}/images/logo.png`;
-  const backgroundSrc = `${baseUrl}/images/sfondo.png`;
+  const logoSrc = `${baseUrl}/images/logo.webp`;
+  const backgroundSrc = `${baseUrl}/images/sfondo.webp`;
   const navigate = useNavigate();
   const hasValidToken = isTokenValid();
 

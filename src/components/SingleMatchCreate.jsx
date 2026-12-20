@@ -197,8 +197,8 @@ export default function SingleMatchCreate({ user }) {
       )}
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
-          <label className="block text-sm font-semibold mb-1">Titolo</label>
-          <input
+          <label htmlFor="singlematchcreate-f1" className="block text-sm font-semibold mb-1">Titolo</label>
+          <input id="singlematchcreate-f1"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -206,8 +206,8 @@ export default function SingleMatchCreate({ user }) {
           />
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Tipo di gioco</label>
-          <select
+          <label htmlFor="singlematchcreate-f2" className="block text-sm font-semibold mb-1">Tipo di gioco</label>
+          <select id="singlematchcreate-f2"
             value={gameType}
             onChange={(e) => setGameType(e.target.value)}
             className="w-full border rounded px-3 py-2"
@@ -220,8 +220,8 @@ export default function SingleMatchCreate({ user }) {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Al meglio di</label>
-          <select
+          <label htmlFor="singlematchcreate-f3" className="block text-sm font-semibold mb-1">Al meglio di</label>
+          <select id="singlematchcreate-f3"
             value={bestOf}
             onChange={(e) => setBestOf(Number(e.target.value))}
             className="w-full border rounded px-3 py-2"
@@ -233,8 +233,8 @@ export default function SingleMatchCreate({ user }) {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Numero massimo iscritti</label>
-          <input
+          <label htmlFor="singlematchcreate-f4" className="block text-sm font-semibold mb-1">Numero massimo iscritti</label>
+          <input id="singlematchcreate-f4"
             type="number"
             min={2}
             max={8}
@@ -245,8 +245,8 @@ export default function SingleMatchCreate({ user }) {
           />
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Tipo partita</label>
-          <select
+          <label htmlFor="singlematchcreate-f5" className="block text-sm font-semibold mb-1">Tipo partita</label>
+          <select id="singlematchcreate-f5"
             value={playMode}
             onChange={(e) => setPlayMode(e.target.value)}
             className="w-full border rounded px-3 py-2"
@@ -258,8 +258,8 @@ export default function SingleMatchCreate({ user }) {
         {playMode === "local" && (
           <div className="space-y-3">
             <div>
-              <label className="block text-sm font-semibold mb-1">Player 1</label>
-              <input
+              <label htmlFor="singlematchcreate-f6" className="block text-sm font-semibold mb-1">Player 1</label>
+              <input id="singlematchcreate-f6"
                 type="text"
                 value={player1Name}
                 onChange={(e) => setPlayer1Name(e.target.value)}
@@ -267,8 +267,8 @@ export default function SingleMatchCreate({ user }) {
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold mb-1">Player 2 (Guest)</label>
-              <input
+              <label htmlFor="singlematchcreate-f7" className="block text-sm font-semibold mb-1">Player 2 (Guest)</label>
+              <input id="singlematchcreate-f7"
                 type="text"
                 value={player2Name}
                 onChange={(e) => setPlayer2Name(e.target.value)}
@@ -278,8 +278,8 @@ export default function SingleMatchCreate({ user }) {
           </div>
         )}
         <div>
-          <label className="block text-sm font-semibold mb-1">Chiusura</label>
-          <select
+          <label htmlFor="singlematchcreate-f8" className="block text-sm font-semibold mb-1">Chiusura</label>
+          <select id="singlematchcreate-f8"
             value={finishRule}
             onChange={(e) => setFinishRule(e.target.value)}
             className="w-full border rounded px-3 py-2"
@@ -289,8 +289,8 @@ export default function SingleMatchCreate({ user }) {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Inizio punteggio</label>
-          <select
+          <label htmlFor="singlematchcreate-f9" className="block text-sm font-semibold mb-1">Inizio punteggio</label>
+          <select id="singlematchcreate-f9"
             value={inRule}
             onChange={(e) => {
               inRuleTouchedRef.current = true;
@@ -303,8 +303,8 @@ export default function SingleMatchCreate({ user }) {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold mb-1">Chi inizia</label>
-          <select
+          <label htmlFor="singlematchcreate-f10" className="block text-sm font-semibold mb-1">Chi inizia</label>
+          <select id="singlematchcreate-f10"
             value={startRule}
             onChange={(e) => setStartRule(e.target.value)}
             className="w-full border rounded px-3 py-2"

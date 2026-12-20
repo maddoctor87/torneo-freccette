@@ -6,7 +6,7 @@ body {
   @apply text-gray-800 font-sans; /* Testo leggibile */
   margin: 0;
   padding: 0;
-  background-image: url('/images/sfondo.png');
+  background-image: url('/images/sfondo.webp');
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
@@ -17,29 +17,43 @@ body {
   --brand-accent: #ff9f1c;   /* arancio */
   --brand-red: #e53935;      /* rosso */
   --brand-dark: #0c1b29;
+  /* riempimenti dei bottoni con testo bianco: stesse tinte, scurite per contrasto WCAG AA (>=4.5:1) */
+  --btn-primary: #00806a;       /* 4.9:1 */
+  --btn-primary-hover: #006b58; /* 6.5:1 */
+  --btn-accent: #b35900;        /* 4.8:1 */
+  --btn-accent-hover: #9a4a00;  /* 6.3:1 */
+  --btn-red: #c62828;           /* 5.6:1 */
+  --btn-red-hover: #b71c1c;     /* 6.6:1 */
 }
 
 /* Reset eventuali override trasparenti: usa i colori tailwind di default */
 
 /* Ricolora bottoni comuni verso la palette del logo */
 .bg-green-500,
-.bg-green-600,
+.bg-green-600 {
+  background-color: var(--btn-primary) !important;
+}
 .hover\:bg-green-600:hover,
 .hover\:bg-green-700:hover {
-  background-color: var(--brand-primary) !important;
+  background-color: var(--btn-primary-hover) !important;
 }
 
 .bg-red-600,
-.bg-red-700,
+.bg-red-700 {
+  background-color: var(--btn-red) !important;
+}
 .hover\:bg-red-600:hover,
 .hover\:bg-red-700:hover {
-  background-color: var(--brand-red) !important;
+  background-color: var(--btn-red-hover) !important;
 }
 
 .bg-indigo-500,
-.bg-indigo-600,
-.hover\:bg-indigo-600:hover {
-  background-color: var(--brand-accent) !important;
+.bg-indigo-600 {
+  background-color: var(--btn-accent) !important;
+}
+.hover\:bg-indigo-600:hover,
+.hover\:bg-indigo-700:hover {
+  background-color: var(--btn-accent-hover) !important;
 }
 
 .container {

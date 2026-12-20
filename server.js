@@ -58,6 +58,9 @@ app.use('/freccette', express.static(distDir, {
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.html')) {
       res.setHeader('Cache-Control', 'no-store');
+    } else if (filePath.includes(`${path.sep}images${path.sep}`)) {
+      // shortcut: immagini senza hash, 7 giorni; rinominare il file se cambia
+      res.setHeader('Cache-Control', 'public, max-age=604800');
     }
   }
 }));

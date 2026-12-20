@@ -796,12 +796,12 @@ export default function Profile({ user, setUser }) {
             <form onSubmit={saveProfile} className="bg-white rounded shadow p-4 space-y-3">
               <h2 className="font-semibold text-lg">Dati profilo</h2>
               <div>
-                <label className="block text-sm font-semibold mb-1">Email</label>
-                <input type="text" value={profile.email} disabled className="w-full border rounded px-3 py-2 bg-gray-100" />
+                <label htmlFor="profile-f1" className="block text-sm font-semibold mb-1">Email</label>
+                <input id="profile-f1" type="text" value={profile.email} disabled className="w-full border rounded px-3 py-2 bg-gray-100" />
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Nickname</label>
-                <input
+                <label htmlFor="profile-f2" className="block text-sm font-semibold mb-1">Nickname</label>
+                <input id="profile-f2"
                   type="text"
                   value={profile.nickname}
                   onChange={e => setProfile(prev => ({ ...prev, nickname: e.target.value }))}
@@ -810,8 +810,8 @@ export default function Profile({ user, setUser }) {
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Foto profilo (URL)</label>
-                <input
+                <label htmlFor="profile-f3" className="block text-sm font-semibold mb-1">Foto profilo (URL)</label>
+                <input id="profile-f3"
                   type="text"
                   value={profile.profilePhoto || ''}
                   onChange={e => setProfile(prev => ({ ...prev, profilePhoto: e.target.value }))}
@@ -837,8 +837,8 @@ export default function Profile({ user, setUser }) {
                 </div>
               )}
               <div className="mt-4">
-                <label className="block text-sm font-semibold mb-1">Banner profilo (URL)</label>
-                <input
+                <label htmlFor="profile-f4" className="block text-sm font-semibold mb-1">Banner profilo (URL)</label>
+                <input id="profile-f4"
                   type="text"
                   value={profile.profileBanner || ''}
                   onChange={e => setProfile(prev => ({ ...prev, profileBanner: e.target.value }))}
@@ -864,8 +864,8 @@ export default function Profile({ user, setUser }) {
                 </div>
               )}
               <div className="mt-4">
-                <label className="block text-sm font-semibold mb-1">Layout scoreboard preferito</label>
-                <select
+                <label htmlFor="profile-f5" className="block text-sm font-semibold mb-1">Layout scoreboard preferito</label>
+                <select id="profile-f5"
                   value={profile.layoutStyle}
                   onChange={e => setProfile(prev => ({ ...prev, layoutStyle: e.target.value }))}
                   className="w-full border rounded px-3 py-2"
@@ -901,8 +901,8 @@ export default function Profile({ user, setUser }) {
                 <div className="text-xs text-gray-500">(usa il dispositivo selezionato o default)</div>
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Microfono</label>
-                <select
+                <label htmlFor="profile-f6" className="block text-sm font-semibold mb-1">Microfono</label>
+                <select id="profile-f6"
                   value={devicePrefs.audioDeviceId}
                   onChange={e => setDevicePrefs(prev => ({ ...prev, audioDeviceId: e.target.value }))}
                   className="w-full border rounded px-3 py-2"
@@ -914,8 +914,8 @@ export default function Profile({ user, setUser }) {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Camera</label>
-                <select
+                <label htmlFor="profile-f7" className="block text-sm font-semibold mb-1">Camera</label>
+                <select id="profile-f7"
                   value={devicePrefs.videoDeviceId}
                   onChange={e => setDevicePrefs(prev => ({ ...prev, videoDeviceId: e.target.value }))}
                   className="w-full border rounded px-3 py-2"
@@ -945,8 +945,8 @@ export default function Profile({ user, setUser }) {
                 <label htmlFor="videoEnabled" className="text-sm">Video attivo di default</label>
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Risoluzione video preferita</label>
-                <select
+                <label htmlFor="profile-f8" className="block text-sm font-semibold mb-1">Risoluzione video preferita</label>
+                <select id="profile-f8"
                   value={devicePrefs.videoResolution}
                   onChange={e => setDevicePrefs(prev => ({ ...prev, videoResolution: e.target.value }))}
                   className="w-full border rounded px-3 py-2"
@@ -958,8 +958,8 @@ export default function Profile({ user, setUser }) {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold mb-1">Frame rate preferito</label>
-                <input
+                <label htmlFor="profile-f9" className="block text-sm font-semibold mb-1">Frame rate preferito</label>
+                <input id="profile-f9"
                   type="number"
                   min={1}
                   max={120}

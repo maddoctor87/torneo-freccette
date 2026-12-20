@@ -1464,8 +1464,8 @@ export default function SingleMatchRoom({ user }) {
       {matchStarted && (
         <div className="w-full max-w-6xl space-y-3 mb-4">
           <div className="flex justify-end">
-            <label className="text-sm text-gray-700 mr-2">Layout scoreboard:</label>
-          <select
+            <label htmlFor="singlematchroom-f1" className="text-sm text-gray-700 mr-2">Layout scoreboard:</label>
+          <select id="singlematchroom-f1"
             value={layoutStyle}
             onChange={e => setLayoutStyle(e.target.value)}
             className="border rounded px-2 py-1 text-sm"
@@ -1547,8 +1547,8 @@ export default function SingleMatchRoom({ user }) {
         <div className="mb-6 p-4 bg-white rounded shadow">
           <h3 className="font-bold mb-2">Imposta il Match</h3>
           <div className="mb-2">
-            <label className="mr-2">Tipo di gioco:</label>
-            <select value={gameType} onChange={e => setGameType(e.target.value)} className="border rounded px-2 py-1">
+            <label htmlFor="singlematchroom-f2" className="mr-2">Tipo di gioco:</label>
+            <select id="singlematchroom-f2" value={gameType} onChange={e => setGameType(e.target.value)} className="border rounded px-2 py-1">
               <option value="501">501</option>
               <option value="301">301</option>
               <option value="701">701</option>
@@ -1557,15 +1557,15 @@ export default function SingleMatchRoom({ user }) {
             </select>
           </div>
           <div className="mb-2">
-            <label className="mr-2">Chiusura:</label>
-            <select value={finishRule} onChange={e => setFinishRule(e.target.value)} className="border rounded px-2 py-1">
+            <label htmlFor="singlematchroom-f3" className="mr-2">Chiusura:</label>
+            <select id="singlematchroom-f3" value={finishRule} onChange={e => setFinishRule(e.target.value)} className="border rounded px-2 py-1">
               <option value="single-out">Single Out</option>
               <option value="double-out">Double Out</option>
             </select>
           </div>
           <div className="mb-2">
-            <label className="mr-2">Inizio punteggio:</label>
-            <select
+            <label htmlFor="singlematchroom-f4" className="mr-2">Inizio punteggio:</label>
+            <select id="singlematchroom-f4"
               value={inRule}
               onChange={e => {
                 inRuleTouchedRef.current = true;
@@ -1578,16 +1578,16 @@ export default function SingleMatchRoom({ user }) {
             </select>
           </div>
           <div className="mb-2">
-            <label className="mr-2">Chi inizia:</label>
-            <select value={startRule} onChange={e => setStartRule(e.target.value)} className="border rounded px-2 py-1">
+            <label htmlFor="singlematchroom-f5" className="mr-2">Chi inizia:</label>
+            <select id="singlematchroom-f5" value={startRule} onChange={e => setStartRule(e.target.value)} className="border rounded px-2 py-1">
               <option value="random">Random</option>
               <option value="bull-off">Bull-off/Bull-up</option>
               <option value="high-dart">High Dart</option>
             </select>
           </div>
           <div className="mb-2">
-            <label className="mr-2">Al meglio di:</label>
-            <select value={bestOf} onChange={e => setBestOf(Number(e.target.value))} className="border rounded px-2 py-1">
+            <label htmlFor="singlematchroom-f6" className="mr-2">Al meglio di:</label>
+            <select id="singlematchroom-f6" value={bestOf} onChange={e => setBestOf(Number(e.target.value))} className="border rounded px-2 py-1">
               <option value={1}>1</option>
               <option value={3}>3</option>
               <option value={5}>5</option>
@@ -1595,8 +1595,8 @@ export default function SingleMatchRoom({ user }) {
             </select>
           </div>
           <div className="mb-2">
-            <label className="mr-2">Numero massimo iscritti:</label>
-            <input
+            <label htmlFor="singlematchroom-f7" className="mr-2">Numero massimo iscritti:</label>
+            <input id="singlematchroom-f7"
               type="number"
               min={2}
               max={8}

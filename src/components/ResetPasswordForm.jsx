@@ -39,8 +39,8 @@ export default function ResetPasswordForm() {
     <AuthCard title="Imposta nuova password" error={error}>
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700">Token reset</label>
-          <input
+          <label htmlFor="resetpasswordform-f1" className="block text-sm font-medium text-gray-700">Token reset</label>
+          <input id="resetpasswordform-f1"
             type="text"
             value={token}
             onChange={(e) => setToken(e.target.value)}
@@ -49,8 +49,8 @@ export default function ResetPasswordForm() {
           />
         </div>
         <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700">Nuova password</label>
-          <input
+          <label htmlFor="resetpasswordform-f2" className="block text-sm font-medium text-gray-700">Nuova password</label>
+          <input id="resetpasswordform-f2"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

@@ -7,8 +7,8 @@ function Navbar({ user, onLogout }) {
   const location = useLocation();
   const navigate = useNavigate();
   const logoSrc = import.meta.env.BASE_URL
-    ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}/images/scritta.png`
-    : '/images/scritta.png';
+    ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}/images/scritta.webp`
+    : '/images/scritta.webp';
   const API_ROOT = API_BASE_URL;
   const baseUrl = import.meta.env.BASE_URL ? import.meta.env.BASE_URL.replace(/\/$/, '') : '';
   const isDashboard = location.pathname === '/dashboard';
@@ -66,8 +66,10 @@ function Navbar({ user, onLogout }) {
                 className="bg-gray-800 hover:bg-gray-700 text-white rounded-full w-10 h-10 flex items-center justify-center shadow"
                 onClick={() => setShowOnline(prev => !prev)}
                 title="Utenti online"
+                aria-label="Utenti online"
+                aria-expanded={showOnline}
               >
-                👥
+                <span aria-hidden="true">👥</span>
               </button>
               {showOnline && (
                 <div className="absolute right-0 mt-2 w-64 bg-white text-gray-800 rounded shadow-lg border p-3 z-50">
