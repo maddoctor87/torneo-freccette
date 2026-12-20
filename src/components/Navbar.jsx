@@ -37,9 +37,9 @@ function Navbar({ user, onLogout }) {
 
   return (
     <nav className="bg-black text-white shadow-lg">
-      <div className="w-full px-4 md:px-6 lg:px-10 py-3 flex justify-between items-center relative">
+      <div className="w-full px-4 md:px-6 lg:px-10 py-3 flex flex-wrap md:flex-nowrap justify-between items-center gap-y-1 relative">
         {/* Logo */}
-        <Link to="/" className="flex items-center space-x-3">
+        <Link to="/" className="flex shrink-0 items-center space-x-3">
           <img
             src={logoSrc}
             alt="Torneo Freccette"
@@ -49,7 +49,7 @@ function Navbar({ user, onLogout }) {
         </Link>
 
         {/* Links */}
-        <div className="flex items-center space-x-4 md:space-x-6">
+        <div className="order-last w-full md:order-none md:w-auto flex justify-center md:justify-start items-center space-x-4 md:space-x-6">
           <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-red-500 transition-colors">Home</Link>
           <Link to="/dashboard" className="inline-flex items-center min-h-[44px] hover:text-green-400 transition-colors">Dashboard</Link>
           <Link to="/training" className="inline-flex items-center min-h-[44px] hover:text-yellow-400 transition-colors">Allenamenti</Link>
