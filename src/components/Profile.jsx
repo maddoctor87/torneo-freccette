@@ -400,6 +400,10 @@ export default function Profile({ user, setUser }) {
   const previewStreamRef = useRef(null);
   const autoInitRef = useRef(false);
   const zoomAutosaveTimerRef = useRef(null);
+  // Autosave zoom solo dopo il GET riuscito e solo se lo zoom cambia davvero (evita di sovrascrivere i device salvati coi default).
+  const devicePrefsLoadedRef = useRef(false);
+  const lastSavedZoomRef = useRef(null);
+  const devicePrefsRef = useRef(null);
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState([]);
   const [calibrationStepIndex, setCalibrationStepIndex] = useState(0);
@@ -438,6 +442,8 @@ export default function Profile({ user, setUser }) {
         const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/devices`);
         if (res?.ok) {
           const data = await res.json();
+          lastSavedZoomRef.current = Number(data?.videoZoomLocal || 1.0);
+          devicePrefsLoadedRef.current = true;
           if (data) setDevicePrefs({
             audioDeviceId: data.audioDeviceId || '',
             audioLabel: data.audioLabel || '',
@@ -558,6 +564,7 @@ export default function Profile({ user, setUser }) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || 'Errore salvataggio dispositivi');
       }
+      lastSavedZoomRef.current = Number(devicePrefs.videoZoomLocal || 1);
       setMessage('Dispositivi salvati');
     } catch (err) {
       setError(err.message);
@@ -570,9 +577,13 @@ export default function Profile({ user, setUser }) {
     setCalibrationPoints(Array.isArray(devicePrefs?.autoscoreCalibration?.points) ? devicePrefs.autoscoreCalibration.points : []);
   }, [devicePrefs?.autoscoreCalibration]);
 
+  devicePrefsRef.current = devicePrefs;
+
   useEffect(() => {
     if (!user?.id) return;
     if (activeTab !== 'profile') return;
+    if (!devicePrefsLoadedRef.current) return;
+    if (Number(devicePrefs.videoZoomLocal || 1) === lastSavedZoomRef.current) return;
 
     if (zoomAutosaveTimerRef.current) {
       window.clearTimeout(zoomAutosaveTimerRef.current);
@@ -580,15 +591,17 @@ export default function Profile({ user, setUser }) {
 
     zoomAutosaveTimerRef.current = window.setTimeout(async () => {
       try {
+        const prefs = devicePrefsRef.current;
         const res = await fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me/devices`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(devicePrefs)
+          body: JSON.stringify(prefs)
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || 'Errore salvataggio zoom locale');
         }
+        lastSavedZoomRef.current = Number(prefs.videoZoomLocal || 1);
       } catch {
         // keep silent to avoid noisy UX on slider movement
       }
@@ -890,12 +903,12 @@ export default function Profile({ user, setUser }) {
               <button
                 type="button"
                 className="text-sm text-blue-600 underline"
-                onClick={requestDevicePermissions}
+                onClick={() => requestDevicePermissions()}
               >
                 Rileva dispositivi (richiede permessi)
               </button>
               <div className="flex items-center gap-3">
-                <button type="button" className="text-sm text-blue-600 underline" onClick={startPreview}>
+                <button type="button" className="text-sm text-blue-600 underline" onClick={() => startPreview()}>
                   Mostra anteprima cam
                 </button>
                 <div className="text-xs text-gray-500">(usa il dispositivo selezionato o default)</div>
