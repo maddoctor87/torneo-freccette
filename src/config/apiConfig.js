@@ -6,7 +6,9 @@
 /**
  * URL base dell'API
  */
-export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+// Le route Express sono sotto /api: normalizza anche se VITE_API_URL è solo l'origin
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
+export const API_BASE_URL = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
 
 /**
  * URL per signaling (WebRTC)
