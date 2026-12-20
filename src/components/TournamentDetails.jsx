@@ -151,7 +151,7 @@ function TournamentDetails({ user }) {
         } else if (data.eventType === 'standings') {
           fetchWithAuth(`${API_BASE}/tournaments/${id}/standings`)
             .then(res => res.ok && res.headers.get('content-type')?.includes('application/json') ? res.json() : [])
-            .then(setStandings);
+            .then(d => setStandings(Array.isArray(d) ? d : d?.standings || []));
         } else if (data.eventType === 'arbitroChanged') {
           fetchWithAuth(`${API_BASE}/tournaments/${id}`)
             .then(res => res.ok && res.headers.get('content-type')?.includes('application/json') ? res.json() : null)
@@ -188,6 +188,7 @@ function TournamentDetails({ user }) {
   };
 
   const handleGenerateBrackets = async () => {
+    if (brackets?.length && !window.confirm('Rigenerare i tabelloni? I risultati già inseriti verranno cancellati.')) return;
     setErrorMsg('');
     setInfoMsg('');
     try {
@@ -201,6 +202,7 @@ function TournamentDetails({ user }) {
       }
       const data = await response.json();
       setBrackets(restructureBrackets(data.brackets));
+      setMatchResults({});
       setInfoMsg('Tabelloni generati con successo!');
       const pRes = await fetchWithAuth(`${API_BASE}/tournaments/${id}/participants`);
       if (pRes.ok && pRes.headers.get('content-type')?.includes('application/json')) {
@@ -282,6 +284,7 @@ function TournamentDetails({ user }) {
   };
 
   const handleDeleteAllGuests = async () => {
+    if (!window.confirm('Eliminare tutti gli ospiti del torneo?')) return;
     setErrorMsg('');
     setInfoMsg('');
     try {
@@ -348,11 +351,24 @@ function TournamentDetails({ user }) {
   };
 
   const saveMatchResults = async (results) => {
-    await fetchWithAuth(`${API_BASE}/tournaments/${id}/match-results`, {
+    const saveRes = await fetchWithAuth(`${API_BASE}/tournaments/${id}/match-results`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ matchResults: results }),
     });
+    if (!saveRes?.ok) {
+      const err = saveRes ? await saveRes.json().catch(() => ({})) : {};
+      setErrorMsg(err.error || 'Risultato non salvato.');
+      // annulla la spunta ottimistica ricaricando lo stato reale
+      const rRes = await fetchWithAuth(`${API_BASE}/tournaments/${id}/match-results`);
+      if (rRes?.ok) setMatchResults((await rRes.json()).matchResults || {});
+      return;
+    }
+    if (gameMode === 'elimination') {
+      // il server fa avanzare i vincitori: ricarica il tabellone
+      const bRes = await fetchWithAuth(`${API_BASE}/tournaments/${id}/brackets`);
+      if (bRes?.ok) setBrackets(restructureBrackets((await bRes.json()).brackets));
+    }
     // Aggiorna la classifica subito dopo il salvataggio
     if (gameMode === 'round-robin') {
       const sRes = await fetchWithAuth(`${API_BASE}/tournaments/${id}/standings`);
@@ -623,8 +639,8 @@ function TournamentDetails({ user }) {
                       const roomReady = Boolean(match?.room_id && match.player1 && match.player2);
                       const player1Label = getSlotLabel(match, 'player1', roundIndex, matchIndex);
                       const player2Label = getSlotLabel(match, 'player2', roundIndex, matchIndex);
-                      const allowPlayer1 = match.player1 && match.player2 && !winner && (isOrganizer || user.nickname === match.player1);
-                      const allowPlayer2 = match.player1 && match.player2 && !winner && (isOrganizer || user.nickname === match.player2);
+                      const allowPlayer1 = match.player1 && match.player2 && !winner && isOrganizer;
+                      const allowPlayer2 = match.player1 && match.player2 && !winner && isOrganizer;
                       return (
                         <div key={matchIndex} className="bracket-match">
                           <div className={`bracket-slot ${winner === match.player1 ? 'is-winner' : ''}`}>
@@ -709,7 +725,7 @@ function TournamentDetails({ user }) {
                                     key={i}
                                     type="checkbox"
                                     checked={result.player1.includes(i)}
-                                    disabled={matchFinished || (!isOrganizer && user.nickname !== match.player1)}
+                                    disabled={matchFinished || !isOrganizer}
                                     onChange={() => handleCheckboxChange(roundIndex, matchIndex, 'player1', i)}
                                   />
                                 ))}
@@ -723,7 +739,7 @@ function TournamentDetails({ user }) {
                                     key={i}
                                     type="checkbox"
                                     checked={result.player2.includes(i)}
-                                    disabled={matchFinished || (!isOrganizer && user.nickname !== match.player2)}
+                                    disabled={matchFinished || !isOrganizer}
                                     onChange={() => handleCheckboxChange(roundIndex, matchIndex, 'player2', i)}
                                   />
                                 ))}

@@ -351,8 +351,9 @@ router.post('/tournaments/:id/add-guest', authenticateToken, (req, res) => {
 });
 
 // Elimina partecipante
-router.delete('/tournaments/:id/participants/:nickname', authenticateToken, (req, res) => {
+router.delete('/tournaments/:id/participants/:nickname', authenticateToken, (req, res, next) => {
   const nickname = req.params.nickname;
+  if (nickname === 'all-guests') return next(); // gestita dalla route dedicata più sotto
   getTournament(req.params.id, (err, row) => {
     if (err) return res.status(500).json({ error: 'Errore DB' });
     if (!row) return res.status(404).json({ error: 'Torneo non trovato' });
@@ -403,6 +404,8 @@ router.post('/tournaments/:id/generate-brackets', authenticateToken, async (req,
         if (tournament.game_mode === 'elimination') {
           brackets = computeEliminationProgress(brackets, {}, tournament.best_of);
         }
+        // Nuovi accoppiamenti: i risultati vecchi (indicizzati per posizione) non valgono più
+        await new Promise((resolve, reject) => db.run('DELETE FROM results WHERE tournament_id = ?', [req.params.id], (e) => (e ? reject(e) : resolve())));
         await persistBrackets(req.params.id, brackets);
         await Promise.all(brackets.flat().map(match => ensureTournamentRoom(req, tournament, match)));
         emitUpdate(req, req.params.id, 'brackets');
