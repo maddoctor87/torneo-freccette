@@ -1,4 +1,5 @@
 import { getToken, setToken, clearToken, isTokenValid } from '../services/AuthService';
+import { getApiUrl, API_ENDPOINTS } from '../config/apiConfig';
 
 function isAuthDebugEnabled() {
   if (import.meta.env.VITE_AUTH_DEBUG === 'true') return true;
@@ -31,6 +32,47 @@ function tokenMeta(token) {
   }
 }
 
+const REFRESH_URL = getApiUrl(API_ENDPOINTS.REFRESH_TOKEN);
+let refreshInFlight = null;
+
+/**
+ * Rinnova l'access token usando il cookie httpOnly di refresh.
+ * Single-flight: il refresh token ruota a ogni uso, quindi richieste parallele
+ * devono condividere lo stesso refresh (altrimenti la seconda usa un cookie già invalidato).
+ * @returns {Promise<string|null>} nuovo token o null se il refresh non è possibile
+ */
+export function refreshAccessToken() {
+  if (!refreshInFlight) {
+    authDebugLog('refresh:attempt', { refreshUrl: REFRESH_URL });
+    refreshInFlight = fetch(REFRESH_URL, { method: 'POST', credentials: 'include' })
+      .then(async (res) => {
+        authDebugLog('refresh:response', { status: res.status, ok: res.ok });
+        if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return null;
+        const data = await res.json();
+        if (!data?.token) return null;
+        setToken(data.token);
+        authDebugLog('refresh:success', { token: tokenMeta(data.token) });
+        return data.token;
+      })
+      .catch(() => null)
+      .finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+// L'API e il signaling rispondono 403 "Token non valido." a un token scaduto: va trattato come 401
+async function isAuthTokenError(response) {
+  if (response.status === 401) return true;
+  if (response.status !== 403) return false;
+  if (!(response.headers.get('content-type') || '').includes('application/json')) return false;
+  try {
+    const data = await response.clone().json();
+    return data?.error === 'Token non valido.' || data?.error === 'Token mancante.';
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchWithAuth(url, options = {}) {
   let token = getToken();
   options.headers = options.headers || {};
@@ -52,46 +94,21 @@ export async function fetchWithAuth(url, options = {}) {
   let response = await fetch(url, options); // <-- usa fetch, NON fetchWithAuth
   authDebugLog('request:response', { url, status: response.status, retry: !!options._retry });
 
-  // Se token scaduto, prova a refreshare
-  if (response.status === 401 && !options._retry) {
-    authDebugLog('refresh:attempt', { url, refreshUrl: `${import.meta.env.VITE_API_URL}/api/refresh-token` });
-    const refreshRes = await fetch(`${import.meta.env.VITE_API_URL}/api/refresh-token`, {
-      method: 'POST',
-      credentials: 'include'
-    });
-    authDebugLog('refresh:response', { status: refreshRes.status, ok: refreshRes.ok });
-    if (refreshRes.ok) {
-      const contentType = refreshRes.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        redirectHome('refresh-non-json');
-        return;
-      }
-      const data = await refreshRes.json();
-      setToken(data.token);
-      authDebugLog('refresh:success', { token: tokenMeta(data.token) });
-      options.headers['Authorization'] = `Bearer ${data.token}`;
-      options._retry = true;
-      response = await fetch(url, options); // <-- usa fetch, NON fetchWithAuth
-      authDebugLog('request:retry-response', { url, status: response.status });
-    } else {
+  // Token scaduto/mancante: prova un refresh (condiviso) e ripeti una volta
+  if (!options._retry && await isAuthTokenError(response)) {
+    const newToken = await refreshAccessToken();
+    if (!newToken) {
       redirectHome('refresh-failed');
       return;
     }
+    options.headers['Authorization'] = `Bearer ${newToken}`;
+    options._retry = true;
+    response = await fetch(url, options); // <-- usa fetch, NON fetchWithAuth
+    authDebugLog('request:retry-response', { url, status: response.status });
   }
-  if (response.status === 403) {
-    const contentType = response.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      try {
-        const data = await response.clone().json();
-        authDebugLog('request:403-json', { url, error: data?.error || null });
-        if (data?.error === 'Token non valido.' || data?.error === 'Token mancante.') {
-          redirectHome(data.error);
-        }
-      } catch {
-        authDebugLog('request:403-json-parse-failed', { url });
-        // ignore
-      }
-    }
+  if (options._retry && await isAuthTokenError(response)) {
+    redirectHome('retry-still-unauthorized');
+    return;
   }
   authDebugLog('request:end', { url, status: response.status });
   return response;

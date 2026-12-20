@@ -274,8 +274,10 @@ router.post('/refresh-token', refreshLimiter, (req, res) => {
 });
 
 // Logout
-router.post('/logout', authenticateToken, (req, res) => {
-  db.run(`UPDATE users SET refresh_token = NULL WHERE id = ?`, [req.user.id], () => {
+// Revoca via cookie di refresh: deve funzionare anche con access token scaduto
+router.post('/logout', (req, res) => {
+  const refreshToken = req.cookies?.refreshToken || null;
+  db.run(`UPDATE users SET refresh_token = NULL WHERE refresh_token = ?`, [refreshToken], () => {
     res.clearCookie('refreshToken', {
       path: '/',
       sameSite: 'strict',

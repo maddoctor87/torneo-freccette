@@ -1,5 +1,5 @@
 import React, { useEffect, useState, lazy, Suspense } from 'react';
-import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Home from './components/Home';
 import Dashboard from './components/Dashboard';
@@ -17,68 +17,64 @@ const SingleMatchCreate = lazy(() => import('./components/SingleMatchCreate'));
 const Profile = lazy(() => import('./components/Profile'));
 const TrainingSessions = lazy(() => import('./components/TrainingSessions'));
 const TrainingSessionDetail = lazy(() => import('./components/TrainingSessionDetail'));
-import { fetchWithAuth } from './utils/fetchWithAuth';
+import { fetchWithAuth, refreshAccessToken } from './utils/fetchWithAuth';
+import { getApiUrl, API_ENDPOINTS } from './config/apiConfig';
 import { isTokenValid } from './utils/authToken';
 import { signalingSocket as socket } from './services/signalingSocket';
 function App() {
   const [user, setUser] = useState(null);
   const location = useLocation();
-  const navigate = useNavigate();
   const isHome = location.pathname === '/';
 
-  // Recupera l'utente dal token (se presente) all'avvio e ad ogni refresh
+  const reconnectSocket = () => {
+    try {
+      socket.disconnect();
+      socket.connect();
+    } catch { /* ignore */ }
+  };
+
+  // Recupera l'utente dal token all'avvio. Token scaduto: prova il refresh col cookie
+  // invece di cancellarlo. Nessun redirect qui: le route protette le gestisce RequireAuth,
+  // così i link pubblici (reset password, match come ospite) non vengono dirottati.
   useEffect(() => {
-    // Se c'è un token, prova a recuperare l'utente
     const token = localStorage.getItem('token');
-    if (token && !isTokenValid(token)) {
-      localStorage.removeItem('token');
-      setUser(null);
+    if (!token || user) return;
+    let cancelled = false;
+    (async () => {
+      const usable = isTokenValid(token) ? token : await refreshAccessToken();
+      if (cancelled) return;
+      if (!usable) {
+        localStorage.removeItem('token');
+        setUser(null);
+        reconnectSocket();
+        return;
+      }
+      if (usable !== token) reconnectSocket(); // la socket deve autenticarsi col token nuovo
       try {
-        socket.disconnect();
-        socket.connect();
-      } catch { /* ignore */ }
-      navigate('/', { replace: true });
-      return;
-    }
-    if (token && !user) {
-      fetchWithAuth(`${import.meta.env.VITE_API_URL}/api/me`)
-        .then(async res => {
-          if (res.ok) {
-            const userData = await res.json();
-            setUser(userData);
-          } else {
-            localStorage.removeItem('token');
-            setUser(null);
-            navigate('/', { replace: true });
-          }
-        })
-        .catch(() => {
+        const res = await fetchWithAuth(getApiUrl(API_ENDPOINTS.ME));
+        if (cancelled || !res) return;
+        if (res.ok) {
+          setUser(await res.json());
+        } else {
           localStorage.removeItem('token');
           setUser(null);
-          navigate('/', { replace: true });
-        });
-    }
-  }, [navigate, user]);
+        }
+      } catch { /* errore di rete: tieni il token, riprova al prossimo avvio */ }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
 
+  // Cambiando pagina con un token scaduto: rinnova; se il refresh fallisce, esci
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (token && !isTokenValid(token)) {
+    if (!token || isTokenValid(token)) return;
+    refreshAccessToken().then((fresh) => {
+      if (fresh) return;
       localStorage.removeItem('token');
       if (user) setUser(null);
-      try {
-        socket.disconnect();
-        socket.connect();
-      } catch { /* ignore */ }
-      const isPublicRoute =
-        location.pathname === '/' ||
-        location.pathname === '/login' ||
-        location.pathname === '/register' ||
-        location.pathname.startsWith('/single-match/');
-      if (!isPublicRoute) {
-        navigate('/', { replace: true });
-      }
-    }
-  }, [location.pathname, navigate, user]);
+      reconnectSocket();
+    });
+  }, [location.pathname, user]);
 
   // Funzione da passare a LoginForm e RegisterForm
   const handleLogin = (userData) => {
@@ -98,7 +94,15 @@ function App() {
     }).catch(() => setUser(userData));
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Revoca il refresh token sul server: senza questo il cookie (7 giorni) rilogga l'utente
+    try {
+      await fetch(getApiUrl(API_ENDPOINTS.LOGOUT), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      });
+    } catch { /* offline: il token locale viene comunque rimosso */ }
     localStorage.removeItem('token');
     setUser(null);
     // Riconnette come guest (senza token) per supportare pagine pubbliche / local mode
@@ -149,7 +153,7 @@ function App() {
             <Route path="/reset-password" element={<ResetPasswordForm />} />
             <Route path="/video/:roomName" element={<VideoRoomCustom user={user} />} />
             <Route path="/single-match/create" element={
-              <RequireAuth user={user} redirectTo="/login">
+              <RequireAuth redirectTo="/login">
                 <SingleMatchCreate user={user} />
               </RequireAuth>
             } />
