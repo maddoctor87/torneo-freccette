@@ -1982,6 +1982,9 @@ function LayoutBeta00({
   const [lastThrows, setLastThrows] = useState({});
   const [liteInput, setLiteInput] = useState('');
   const turnAccumRef = useRef({});
+  // Timer "Rete lenta" fuori da turnAccumRef: i reset di fine turno (score-update/turn-complete
+  // arrivano prima dell'ack) perdevano la mappa e il timer scattava anche con ack ricevuto.
+  const ackTimersRef = useRef(new Map());
   const currentTurnRef = useRef(turnIdx);
 
   useEffect(() => {
@@ -1991,7 +1994,7 @@ function LayoutBeta00({
 
   useEffect(() => {
     return () => {
-      const ackTimers = turnAccumRef.current.__ackTimers;
+      const ackTimers = ackTimersRef.current;
       if (ackTimers instanceof Map) {
         ackTimers.forEach((timerId) => window.clearTimeout(timerId));
         ackTimers.clear();
@@ -2191,7 +2194,7 @@ function LayoutBeta00({
         socket.emit('score-update', payload);
       } else {
         socket.emit('score-update', payload, (ack) => {
-          const ackTimers = turnAccumRef.current.__ackTimers;
+          const ackTimers = ackTimersRef.current;
           const timerId = ackTimers instanceof Map ? ackTimers.get(throwId) : null;
           if (timerId) {
             window.clearTimeout(timerId);
@@ -2231,14 +2234,11 @@ function LayoutBeta00({
           }
         });
         const ackTimer = window.setTimeout(() => {
-          const ackTimers = turnAccumRef.current.__ackTimers;
+          const ackTimers = ackTimersRef.current;
           if (ackTimers instanceof Map) ackTimers.delete(throwId);
           setMessage(prev => (prev && prev !== SLOW_SYNC_MESSAGE ? prev : SLOW_SYNC_MESSAGE));
         }, ACK_SLOW_TIMEOUT_MS);
-        if (!(turnAccumRef.current.__ackTimers instanceof Map)) {
-          turnAccumRef.current.__ackTimers = new Map();
-        }
-        turnAccumRef.current.__ackTimers.set(throwId, ackTimer);
+        ackTimersRef.current.set(throwId, ackTimer);
       }
       return { ...prev, [player]: nextArr };
     });
