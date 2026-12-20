@@ -573,6 +573,7 @@ function TrainingSessionDetail() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [message, setMessage] = useState('');
   const [videoEnabled, setVideoEnabled] = useState(true);
   const [videoError, setVideoError] = useState('');
@@ -1099,6 +1100,110 @@ function TrainingSessionDetail() {
     }
   };
 
+  const updateEntryField = (sectionId, entryIndex, field, value) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      const sections = prev.sections.map((section) => {
+        if (section.id !== sectionId) return section;
+        const entries = section.entries.map((entry, idx) => (
+          idx === entryIndex ? { ...entry, [field]: value } : entry
+        ));
+        return { ...section, entries };
+      });
+      return { ...prev, sections };
+    });
+  };
+
+  const applyPower33Shot = (sectionId, entryIndex, dartsPerTurn, code) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      const sections = prev.sections.map((section) => {
+        if (section.id !== sectionId) return section;
+        const entries = section.entries.map((entry, idx) => {
+          if (idx !== entryIndex) return entry;
+          const shots = Array.isArray(entry.shots) ? [...entry.shots] : [];
+          while (shots.length < dartsPerTurn) shots.push('');
+          const nextIndex = shots.findIndex((shot) => shot === '' || shot === null || shot === undefined);
+          if (nextIndex === -1) return { ...entry, shots };
+          shots[nextIndex] = code;
+          return { ...entry, shots };
+        });
+        return { ...section, entries };
+      });
+      return { ...prev, sections };
+    });
+  };
+
+  const handlePower33Restart = (sectionId, turns, dartsPerTurn, startScore) => {
+    if (!formData) return;
+    const updatedSections = formData.sections.map((section) => {
+      if (section.id !== sectionId) return section;
+      const state = computePower33State(section.entries, turns, dartsPerTurn, startScore, section.allowedSectors);
+      const run = {
+        completedAt: new Date().toISOString(),
+        totalScore: state.totalScore,
+        dartsUsed: state.shotsUsed,
+        entries: section.entries
+      };
+      const runs = Array.isArray(section.runs) ? [...section.runs, run] : [run];
+      const entries = buildPower33Entries([], turns, dartsPerTurn);
+      return { ...section, entries, runs };
+    });
+    const updated = { ...formData, sections: updatedSections };
+    setFormData(updated);
+    handleSave(undefined, updated);
+  };
+
+  const applyBinaryMark = (sectionId, entryIndex, dartsPerTarget, value) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      const sections = prev.sections.map((section) => {
+        if (section.id !== sectionId) return section;
+        const entries = section.entries.map((entry, idx) => {
+          if (idx !== entryIndex) return entry;
+          const marks = Array.isArray(entry.marks) ? [...entry.marks] : [];
+          while (marks.length < dartsPerTarget) marks.push('');
+          const nextIndex = marks.findIndex((mark) => mark === '' || mark === null || mark === undefined);
+          if (nextIndex === -1) {
+            return { ...entry, marks };
+          }
+          marks[nextIndex] = value;
+          return { ...entry, marks };
+        });
+        return { ...section, entries };
+      });
+      return { ...prev, sections };
+    });
+  };
+
+  const handleSave = async (nextStatus, overrideData) => {
+    if (!formData || !session) return;
+    setSaving(true);
+    setSaveError('');
+    setMessage('');
+    const payloadStatus = nextStatus || status;
+    const payloadData = sanitizeFormData(overrideData || formData);
+    try {
+      const res = await fetchWithAuth(getApiUrl(`${API_ENDPOINTS.TRAINING_SESSIONS}/${session.id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: payloadStatus, data: payloadData })
+      });
+      if (!res?.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || 'Errore salvataggio sessione.');
+      }
+      const updated = await res.json();
+      setSession(updated);
+      setStatus(updated.status || payloadStatus);
+      // keep local formData: sanitizeFormData strips allowedMarks needed by the UI
+      setMessage('Sessione salvata.');
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (loading) {
     return <div className="text-center text-gray-600 py-10">Caricamento sessione...</div>;
@@ -1192,7 +1297,7 @@ function TrainingSessionDetail() {
         </div>
 
         {message && <div className="text-green-600 text-sm">{message}</div>}
-        {error && <div className="text-red-600 text-sm">{error}</div>}
+        {saveError && <div className="text-red-600 text-sm">{saveError}</div>}
         <div className="flex flex-wrap gap-3">
           <button
             type="button"
