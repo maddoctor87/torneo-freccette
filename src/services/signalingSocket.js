@@ -16,13 +16,13 @@ export const signalingSocket = io(SIGNALING_URL, {
   transports: ['websocket'],
   upgrade: false,
   // Always read the latest auth token when (re)connecting.
-  auth: (cb) => cb({ token: getToken() }),
+  // authToken: token usato nell'ultimo handshake (il server legge l'utente solo li')
+  auth: (cb) => { const token = getToken(); signalingSocket.authToken = token; cb({ token }); },
 });
 
 export function setSignalingAuthToken(token) {
   // Socket.IO reads auth during connect; this helps for manual reconnect flows.
   if (token) {
-    setToken(token);
-    signalingSocket.auth = { token };
+    setToken(token); // l'auth della socket legge sempre il token corrente
   }
 }

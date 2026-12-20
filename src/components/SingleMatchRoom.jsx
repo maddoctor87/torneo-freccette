@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { signalingSocket as socket } from '../services/signalingSocket';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { fetchWithAuth } from '../utils/fetchWithAuth';
+import { fetchWithAuth, refreshAccessToken } from '../utils/fetchWithAuth';
 import { isTokenValid, getToken } from '../services/AuthService';
 import { getIceServers, getIcePolicy } from '../utils/iceConfig';
 import { getSignalingUrl } from '../config/apiConfig';
@@ -264,20 +264,20 @@ export default function SingleMatchRoom({ user }) {
       return false;
     }
     const token = getToken();
-    const needsRefresh = socket.auth?.token !== token;
-    if (needsRefresh) {
-      socket.auth = { token };
-      if (socket.connected) socket.disconnect();
-    }
+    // Non sostituire socket.auth con un token fisso: le riconnessioni automatiche userebbero quello scaduto
+    const needsRefresh = socket.authToken !== token;
+    if (needsRefresh && socket.connected) socket.disconnect();
     if (socket.disconnected) socket.connect();
     return needsRefresh;
   };
 
   useEffect(() => {
-    if (isLocal) return;
-    if (!isTokenValid()) {
-      navigate('/', { replace: true });
-    }
+    if (isLocal || isTokenValid()) return;
+    // Token scaduto: rinnova col cookie prima di arrendersi; la riconnessione fa il join (onConnect)
+    refreshAccessToken().then((fresh) => {
+      if (!fresh) navigate('/', { replace: true });
+      else ensureSocketAuth();
+    });
   }, [isLocal, navigate]);
 
   useEffect(() => {
