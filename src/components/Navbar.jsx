@@ -49,12 +49,12 @@ function Navbar({ user, onLogout }) {
         </Link>
 
         {/* Links */}
-        <div className="flex items-center space-x-6">
-          <Link to="/" className="hover:text-red-500 transition-colors">Home</Link>
-          <Link to="/dashboard" className="hover:text-green-400 transition-colors">Dashboard</Link>
-          <Link to="/training" className="hover:text-yellow-400 transition-colors">Allenamenti</Link>
+        <div className="flex items-center space-x-4 md:space-x-6">
+          <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-red-500 transition-colors">Home</Link>
+          <Link to="/dashboard" className="inline-flex items-center min-h-[44px] hover:text-green-400 transition-colors">Dashboard</Link>
+          <Link to="/training" className="inline-flex items-center min-h-[44px] hover:text-yellow-400 transition-colors">Allenamenti</Link>
           {user?.role === 'admin' && (
-            <Link to="/admin" className="hover:text-red-500 transition-colors">Admin Dashboard</Link>
+            <Link to="/admin" className="inline-flex items-center min-h-[44px] hover:text-red-500 transition-colors">Admin Dashboard</Link>
           )}
         </div>
 

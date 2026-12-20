@@ -576,7 +576,7 @@ function TournamentDetails({ user }) {
                       </span>
                       <div className="relative flex-1 h-5 bg-gray-200 rounded overflow-hidden">
                         <div
-                          className="absolute left-0 top-0 h-5 bg-gradient-to-r from-blue-400 to-indigo-500 rounded transition-all duration-500"
+                          className="absolute left-0 top-0 h-5 bg-gradient-to-r from-blue-400 to-indigo-500 rounded motion-safe:transition-all motion-safe:duration-500"
                           style={{
                             width: `${(entry.wins / maxWins) * 100}%`,
                             minWidth: entry.wins > 0 ? '1.5rem' : 0

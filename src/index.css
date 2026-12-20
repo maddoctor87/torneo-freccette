@@ -29,30 +29,30 @@ body {
 /* Reset eventuali override trasparenti: usa i colori tailwind di default */
 
 /* Ricolora bottoni comuni verso la palette del logo */
-.bg-green-500,
-.bg-green-600 {
+.bg-green-500:not(:disabled),
+.bg-green-600:not(:disabled) {
   background-color: var(--btn-primary) !important;
 }
-.hover\:bg-green-600:hover,
-.hover\:bg-green-700:hover {
+.hover\:bg-green-600:hover:not(:disabled),
+.hover\:bg-green-700:hover:not(:disabled) {
   background-color: var(--btn-primary-hover) !important;
 }
 
-.bg-red-600,
-.bg-red-700 {
+.bg-red-600:not(:disabled),
+.bg-red-700:not(:disabled) {
   background-color: var(--btn-red) !important;
 }
-.hover\:bg-red-600:hover,
-.hover\:bg-red-700:hover {
+.hover\:bg-red-600:hover:not(:disabled),
+.hover\:bg-red-700:hover:not(:disabled) {
   background-color: var(--btn-red-hover) !important;
 }
 
-.bg-indigo-500,
-.bg-indigo-600 {
+.bg-indigo-500:not(:disabled),
+.bg-indigo-600:not(:disabled) {
   background-color: var(--btn-accent) !important;
 }
-.hover\:bg-indigo-600:hover,
-.hover\:bg-indigo-700:hover {
+.hover\:bg-indigo-600:hover:not(:disabled),
+.hover\:bg-indigo-700:hover:not(:disabled) {
   background-color: var(--btn-accent-hover) !important;
 }
 
@@ -187,6 +187,10 @@ p {
   font-size: 0.8rem;
   font-weight: 600;
   transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bracket-button { transition: opacity 0.2s ease; }
 }
 
 .bracket-button:disabled {

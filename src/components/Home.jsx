@@ -36,7 +36,7 @@ function Home() {
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
-            className="transition-transform hover:scale-[1.02] active:scale-[0.99] focus:outline-none focus-visible:ring-4 focus-visible:ring-green-400/50"
+            className="motion-safe:transition-transform motion-safe:hover:scale-[1.02] motion-safe:active:scale-[0.99] focus:outline-none focus-visible:ring-4 focus-visible:ring-green-400/50"
           >
             <img
               src={logoSrc}
