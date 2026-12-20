@@ -55,3 +55,8 @@ coverage/
 
 # backups
 backups/
+
+# sqlite WAL/SHM (dati utenti, mai in git)
+*.db-shm
+*.db-wal
+*.db-journal
